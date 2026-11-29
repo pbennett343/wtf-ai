@@ -616,18 +616,18 @@ export default function Home() {
                         {photoCount === 4 ? (
                             // 2x2 grid
                             <>
-                                <div className="flex flex-1" style={{ borderBottom: '6px solid white' }}>
+                                <div className="flex flex-1" style={{ borderBottom: '20px solid white' }}>
                                     {[0, 1].map((i, arrIdx) => (
-                                        <div key={i} className="flex-1 relative overflow-hidden" style={{ [arrIdx === 0 ? 'borderRight' : 'borderLeft']: '3px solid white' }}>
+                                        <div key={i} className="flex-1 relative overflow-hidden" style={{ [arrIdx === 0 ? 'borderRight' : 'borderLeft']: '10px solid white' }}>
                                             {photoUrls[i] ? (
                                                 <img src={photoUrls[i]!.startsWith('blob:') || photoUrls[i]!.startsWith('data:') ? photoUrls[i]! : proxyUrl(photoUrls[i]!)} alt={`Photo ${i + 1}`} className="absolute max-w-none" crossOrigin="anonymous" style={{ width: `${photoZooms[i]}%`, left: `calc(50% + ${photoPanXs[i]}px)`, top: `calc(50% + ${photoPanYs[i]}px)`, transform: 'translate(-50%, -50%)' }} />
                                             ) : <div className="absolute inset-0 bg-zinc-100 flex items-center justify-center"><p className="text-zinc-400 text-[60px]">{i + 1}</p></div>}
                                         </div>
                                     ))}
                                 </div>
-                                <div className="flex flex-1" style={{ borderTop: '6px solid white' }}>
+                                <div className="flex flex-1" style={{ borderTop: '20px solid white' }}>
                                     {[2, 3].map((i, arrIdx) => (
-                                        <div key={i} className="flex-1 relative overflow-hidden" style={{ [arrIdx === 0 ? 'borderRight' : 'borderLeft']: '3px solid white' }}>
+                                        <div key={i} className="flex-1 relative overflow-hidden" style={{ [arrIdx === 0 ? 'borderRight' : 'borderLeft']: '10px solid white' }}>
                                             {photoUrls[i] ? (
                                                 <img src={photoUrls[i]!.startsWith('blob:') || photoUrls[i]!.startsWith('data:') ? photoUrls[i]! : proxyUrl(photoUrls[i]!)} alt={`Photo ${i + 1}`} className="absolute max-w-none" crossOrigin="anonymous" style={{ width: `${photoZooms[i]}%`, left: `calc(50% + ${photoPanXs[i]}px)`, top: `calc(50% + ${photoPanYs[i]}px)`, transform: 'translate(-50%, -50%)' }} />
                                             ) : <div className="absolute inset-0 bg-zinc-100 flex items-center justify-center"><p className="text-zinc-400 text-[60px]">{i + 1}</p></div>}
@@ -643,8 +643,8 @@ export default function Home() {
                                     className="flex-1 relative overflow-hidden"
                                     style={{
                                         ...(photoLayout === 'horizontal'
-                                            ? { borderTop: idx > 0 ? '6px solid white' : undefined }
-                                            : { borderLeft: idx > 0 ? '6px solid white' : undefined }
+                                            ? { borderTop: idx > 0 ? '20px solid white' : undefined }
+                                            : { borderLeft: idx > 0 ? '20px solid white' : undefined }
                                         ),
                                     }}
                                 >
