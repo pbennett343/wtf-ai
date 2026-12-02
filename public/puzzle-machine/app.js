@@ -1,6 +1,6 @@
 import { generateCrossword, enumeration } from "./crosswordSolver.js";
 import { lintPuzzle, lintLayout } from "./linter.js";
-import { exportBookPDF, exportFrontMatterPDF, DEFAULT_FRONT_MATTER, mergeFrontMatter } from "./pdfExporter.js";
+import { exportBookPDF, exportFrontMatterPDF, DEFAULT_FRONT_MATTER, DEFAULT_FRONT_PAGES, getFrontPages, mergeFrontMatter } from "./pdfExporter.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -48,14 +48,24 @@ function frontMatterKey() {
 
 function saveFrontMatter() {
   try {
-    localStorage.setItem(frontMatterKey(), JSON.stringify(state.book?.frontMatter || {}));
+    localStorage.setItem(frontMatterKey(), JSON.stringify({
+      frontMatter: state.book?.frontMatter || {},
+      frontPages: state.book?.frontPages || null,
+    }));
   } catch (_) {}
 }
 
 function loadFrontMatter() {
   try {
     const raw = localStorage.getItem(frontMatterKey());
-    if (raw) state.book.frontMatter = { ...(state.book.frontMatter || {}), ...JSON.parse(raw) };
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed && ("frontMatter" in parsed || "frontPages" in parsed)) {
+      state.book.frontMatter = { ...(state.book.frontMatter || {}), ...(parsed.frontMatter || {}) };
+      if (Array.isArray(parsed.frontPages)) state.book.frontPages = parsed.frontPages;
+    } else if (parsed) {
+      state.book.frontMatter = { ...(state.book.frontMatter || {}), ...parsed };
+    }
   } catch (_) {}
 }
 
@@ -120,9 +130,11 @@ function renderStatus() {
 
   const gloss = getUniqueGlossary();
   $("glossaryBadge").textContent = `Glossary: ${gloss.length} words`;
+  const frontCount = getFrontPages(state.book).length;
+  $("btnFrontMatter").textContent = `Front Pages (${frontCount})`;
   const estAk = Math.ceil(puzzles.length / 4);
   const estGloss = Math.ceil(gloss.length / 13);
-  $("pageEstBadge").textContent = `Est. Pages: ~${5 + puzzles.length * 2 + 1 + estAk + 1 + estGloss + 1}`;
+  $("pageEstBadge").textContent = `Est. Pages: ~${frontCount + puzzles.length * 2 + 1 + estAk + 1 + estGloss + 1}`;
   $("approvedBadge").textContent = `Approved: ${state.approved.size} / ${puzzles.length}`;
 }
 
@@ -168,9 +180,10 @@ function renderCurrent() {
   const puzzles = state.book.puzzles;
   const p = puzzles[state.currentIdx];
   const l = state.layouts[p.id];
-  const cluePageNum = 6 + state.currentIdx * 2;
+  const frontCount = getFrontPages(state.book).length;
+  const cluePageNum = frontCount + 1 + state.currentIdx * 2;
   const gridPageNum = cluePageNum + 1;
-  const akStart = 6 + puzzles.length * 2 + 1;
+  const akStart = frontCount + 1 + puzzles.length * 2 + 1;
   const myAkPage = akStart + Math.floor(state.currentIdx / 4);
 
   $("spreadTitle").textContent = `Puzzle ${p.id}: ${p.themeTitle}`;
@@ -343,9 +356,22 @@ $("btnPasteJson").onclick = () => {
   };
 };
 
-$("btnFrontMatter").onclick = () => {
+const PAGE_KIND_LABELS = {
+  title: "Title Page",
+  copyright: "Copyright Page",
+  howto: "How to Play & Clue Key",
+  notes: "Ownership & Notes Page",
+  divider: "Part I Section Divider",
+  blank: "Blank Page",
+  custom: "Custom Text Page",
+};
+
+function renderFrontMatterModal() {
   if (!state.book) return;
   const fm = mergeFrontMatter(state.book);
+  const pages = getFrontPages(state.book).map((p) => ({ ...p }));
+  state.book.frontPages = pages;
+
   const f = (id, label, val, multi = false) => `
     <div class="fm-field">
       <label for="fm_${id}">${label}</label>
@@ -354,106 +380,196 @@ $("btnFrontMatter").onclick = () => {
         : `<input id="fm_${id}" type="text" value="${esc(val)}" />`}
     </div>`;
 
-  openModal("Edit Front Matter (Pages 1–5)", `
-    <p style="margin-top:0;color:#5a6075;">Edits save automatically in your browser and apply to Pages 1–5 without touching any of the 50 puzzles. Use <code>___</code> for a clean fill-in blank line.</p>
-    <div class="fm-group">
-      <h3>Page 1 — Title Page</h3>
-      ${f("p1Badge", "Top Badge", fm.p1Badge)}
-      ${f("p1Title", "Main Book Title", fm.p1Title)}
-      ${f("p1Subtitle", "Subtitle", fm.p1Subtitle)}
-      ${f("p1BoxLine1", "Feature Box Line 1", fm.p1BoxLine1)}
-      ${f("p1BoxLine2", "Feature Box Line 2", fm.p1BoxLine2)}
-      ${f("p1Author", "Author", fm.p1Author)}
+  const syncFromDom = () => {
+    for (const k of Object.keys(DEFAULT_FRONT_MATTER)) {
+      const el = $("fm_" + k);
+      if (el) fm[k] = el.value;
+    }
+    state.book.frontMatter = fm;
+    pages.forEach((p, idx) => {
+      if (p.kind === "custom") {
+        const h = $(`fmp_h_${idx}`);
+        const b = $(`fmp_b_${idx}`);
+        if (h) p.heading = h.value;
+        if (b) p.body = b.value;
+      }
+    });
+    state.book.frontPages = pages;
+  };
+
+  const firstPuzzle = pages.length + 1;
+  const parityOk = pages.length % 2 === 1;
+  const parityBanner = parityOk
+    ? `<div class="parity-banner parity-ok">
+        <span>✅ Facing Spread Aligned — ${pages.length} front page${pages.length === 1 ? "" : "s"} → Puzzle 1 Clues on Page ${firstPuzzle} (Left) &amp; Grid on Page ${firstPuzzle + 1} (Right)</span>
+       </div>`
+    : `<div class="parity-banner parity-warn">
+        <span>⚠️ Odd/Even Mismatch — ${pages.length} front page${pages.length === 1 ? "" : "s"} puts Puzzle 1 Clues on Odd Page ${firstPuzzle} (Right) instead of Left!</span>
+        <button id="btnParityFix" class="btn btn-secondary btn-sm">+ Add Blank Page to Fix</button>
+       </div>`;
+
+  const cardsHtml = pages.length === 0
+    ? `<div class="fm-group"><p style="margin:0;color:#5a6075;">No front pages. Puzzle 1 will start on Page 1 (Odd/Right). Add 1 blank or title page above to start Puzzle 1 on Page 2 (Even/Left).</p></div>`
+    : pages.map((p, idx) => {
+        const pn = idx + 1;
+        const side = pn % 2 === 1 ? "Right / Odd" : "Left / Even";
+        let fields = "";
+        if (p.kind === "title") {
+          fields = f("p1Badge", "Top Badge", fm.p1Badge)
+            + f("p1Title", "Main Book Title", fm.p1Title)
+            + f("p1Subtitle", "Subtitle", fm.p1Subtitle)
+            + f("p1BoxLine1", "Feature Box Line 1", fm.p1BoxLine1)
+            + f("p1BoxLine2", "Feature Box Line 2", fm.p1BoxLine2)
+            + f("p1Author", "Author", fm.p1Author);
+        } else if (p.kind === "copyright") {
+          fields = f("p2CopyrightLine", "Copyright Line", fm.p2CopyrightLine)
+            + f("p2RightsText", "Rights Notice", fm.p2RightsText, true)
+            + f("p2EditionText", "Large Print Edition Note", fm.p2EditionText, true)
+            + f("p2DisclaimerText", "Disclaimer", fm.p2DisclaimerText, true)
+            + f("p2PrintedInText", "Printed In Line", fm.p2PrintedInText);
+        } else if (p.kind === "howto") {
+          fields = f("p3HeaderLeft", "Header Bar Left", fm.p3HeaderLeft)
+            + f("p3HeaderRight", "Header Bar Right", fm.p3HeaderRight)
+            + f("p3Sec1Head", "Section 1 Heading", fm.p3Sec1Head)
+            + f("p3Sec1Body", "Section 1 Body", fm.p3Sec1Body, true)
+            + f("p3Sec2Head", "Section 2 Heading", fm.p3Sec2Head)
+            + f("p3Sec2Body", "Section 2 Body", fm.p3Sec2Body, true)
+            + f("p3Sec2Bullets", "Section 2 Examples (one per line)", fm.p3Sec2Bullets, true)
+            + f("p3Sec3Head", "Section 3 Heading", fm.p3Sec3Head)
+            + f("p3Sec3Body", "Section 3 Body", fm.p3Sec3Body, true)
+            + f("p3Sec4Head", "Section 4 Heading", fm.p3Sec4Head)
+            + f("p3Sec4Body", "Section 4 Body", fm.p3Sec4Body, true);
+        } else if (p.kind === "notes") {
+          fields = f("p4OwnerHeading", "Ownership Heading", fm.p4OwnerHeading)
+            + f("p4NotesHeading", "Notes Heading", fm.p4NotesHeading);
+        } else if (p.kind === "divider") {
+          fields = f("p5PartLabel", "Part Label", fm.p5PartLabel)
+            + f("p5Title", "Section Title", fm.p5Title)
+            + f("p5Subtitle", "Section Subtitle", fm.p5Subtitle);
+        } else if (p.kind === "custom") {
+          fields = `
+            <div class="fm-field"><label>Heading (optional)</label><input id="fmp_h_${idx}" type="text" value="${esc(p.heading || "")}" /></div>
+            <div class="fm-field"><label>Body Text (16pt)</label><textarea id="fmp_b_${idx}">${esc(p.body || "")}</textarea></div>`;
+        } else {
+          fields = `<p style="margin:0;color:#5a6075;font-size:12px;">Intentionally blank page (great for aligning facing spreads).</p>`;
+        }
+        return `
+          <div class="fm-group">
+            <div class="fm-card-head">
+              <h3>Page ${pn} (${side}) — ${PAGE_KIND_LABELS[p.kind] || p.kind}</h3>
+              <div class="fm-card-btns">
+                <button class="btn btn-secondary btn-sm" data-move-up="${idx}" ${idx === 0 ? "disabled" : ""}>▲</button>
+                <button class="btn btn-secondary btn-sm" data-move-dn="${idx}" ${idx === pages.length - 1 ? "disabled" : ""}>▼</button>
+                <button class="btn btn-danger btn-sm" data-remove="${idx}">Remove</button>
+              </div>
+            </div>
+            ${fields}
+          </div>`;
+      }).join("");
+
+  openModal(`Front Pages Manager (${pages.length} Pages)`, `
+    ${parityBanner}
+    <div class="fm-toolbar">
+      <button id="btnAddBlank" class="btn btn-secondary btn-sm">+ Add Blank Page</button>
+      <button id="btnAddCustom" class="btn btn-secondary btn-sm">+ Add Custom Text Page</button>
+      <button id="btnFmReset" class="btn btn-secondary btn-sm">Restore Default 5 Pages</button>
     </div>
-    <div class="fm-group">
-      <h3>Page 2 — Copyright Page</h3>
-      ${f("p2CopyrightLine", "Copyright Line", fm.p2CopyrightLine)}
-      ${f("p2RightsText", "Rights Notice", fm.p2RightsText, true)}
-      ${f("p2EditionText", "Large Print Edition Note", fm.p2EditionText, true)}
-      ${f("p2DisclaimerText", "Disclaimer", fm.p2DisclaimerText, true)}
-      ${f("p2PrintedInText", "Printed In Line", fm.p2PrintedInText)}
-    </div>
-    <div class="fm-group">
-      <h3>Page 3 — How to Play & Clue Key</h3>
-      ${f("p3HeaderLeft", "Header Bar Left", fm.p3HeaderLeft)}
-      ${f("p3HeaderRight", "Header Bar Right", fm.p3HeaderRight)}
-      ${f("p3Sec1Head", "Section 1 Heading", fm.p3Sec1Head)}
-      ${f("p3Sec1Body", "Section 1 Body", fm.p3Sec1Body, true)}
-      ${f("p3Sec2Head", "Section 2 Heading", fm.p3Sec2Head)}
-      ${f("p3Sec2Body", "Section 2 Body", fm.p3Sec2Body, true)}
-      ${f("p3Sec2Bullets", "Section 2 Examples (one per line)", fm.p3Sec2Bullets, true)}
-      ${f("p3Sec3Head", "Section 3 Heading", fm.p3Sec3Head)}
-      ${f("p3Sec3Body", "Section 3 Body", fm.p3Sec3Body, true)}
-      ${f("p3Sec4Head", "Section 4 Heading", fm.p3Sec4Head)}
-      ${f("p3Sec4Body", "Section 4 Body", fm.p3Sec4Body, true)}
-    </div>
-    <div class="fm-group">
-      <h3>Page 4 — Ownership & Notes Page</h3>
-      ${f("p4OwnerHeading", "Ownership Heading", fm.p4OwnerHeading)}
-      ${f("p4NotesHeading", "Notes Heading", fm.p4NotesHeading)}
-    </div>
-    <div class="fm-group">
-      <h3>Page 5 — Part I Section Divider</h3>
-      ${f("p5PartLabel", "Part Label", fm.p5PartLabel)}
-      ${f("p5Title", "Section Title", fm.p5Title)}
-      ${f("p5Subtitle", "Section Subtitle", fm.p5Subtitle)}
-    </div>
+    ${cardsHtml}
     <div class="fm-actions">
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button id="btnFmReset" class="btn btn-secondary">Reset Defaults</button>
-        <button id="btnFmPreviewPdf" class="btn btn-secondary">Download Pages 1–5 Only</button>
-      </div>
-      <button id="btnFmSave" class="btn btn-primary">Save Pages 1–5</button>
+      <button id="btnFmPreviewPdf" class="btn btn-secondary" ${pages.length === 0 ? "disabled" : ""}>Download Front Pages Only</button>
+      <button id="btnFmSave" class="btn btn-primary">Save Front Pages</button>
     </div>
   `);
 
-  const readForm = () => {
-    const out = {};
-    for (const k of Object.keys(DEFAULT_FRONT_MATTER)) {
-      out[k] = $("fm_" + k)?.value ?? DEFAULT_FRONT_MATTER[k];
-    }
-    return out;
-  };
-
-  $("btnFmSave").onclick = () => {
-    state.book.frontMatter = readForm();
+  const commitAndRerender = () => {
     saveFrontMatter();
-    renderStatus();
-    closeModal();
+    renderAll();
+    renderFrontMatterModal();
   };
 
+  if ($("btnParityFix")) {
+    $("btnParityFix").onclick = () => {
+      syncFromDom();
+      pages.push({ kind: "blank" });
+      commitAndRerender();
+    };
+  }
+  $("btnAddBlank").onclick = () => {
+    syncFromDom();
+    pages.push({ kind: "blank" });
+    commitAndRerender();
+  };
+  $("btnAddCustom").onclick = () => {
+    syncFromDom();
+    pages.push({ kind: "custom", heading: "DEDICATION", body: "For every football fan who never misses a Sunday." });
+    commitAndRerender();
+  };
   $("btnFmReset").onclick = () => {
     state.book.frontMatter = { ...DEFAULT_FRONT_MATTER };
+    state.book.frontPages = DEFAULT_FRONT_PAGES.map((p) => ({ ...p }));
     saveFrontMatter();
-    renderStatus();
-    $("btnFrontMatter").click();
+    renderAll();
+    renderFrontMatterModal();
+  };
+
+  document.querySelectorAll("[data-move-up]").forEach((b) => {
+    b.onclick = () => {
+      syncFromDom();
+      const i = Number(b.dataset.moveUp);
+      [pages[i - 1], pages[i]] = [pages[i], pages[i - 1]];
+      commitAndRerender();
+    };
+  });
+  document.querySelectorAll("[data-move-dn]").forEach((b) => {
+    b.onclick = () => {
+      syncFromDom();
+      const i = Number(b.dataset.moveDn);
+      [pages[i], pages[i + 1]] = [pages[i + 1], pages[i]];
+      commitAndRerender();
+    };
+  });
+  document.querySelectorAll("[data-remove]").forEach((b) => {
+    b.onclick = () => {
+      syncFromDom();
+      pages.splice(Number(b.dataset.remove), 1);
+      commitAndRerender();
+    };
+  });
+
+  $("btnFmSave").onclick = () => {
+    syncFromDom();
+    saveFrontMatter();
+    renderAll();
+    closeModal();
   };
 
   $("btnFmPreviewPdf").onclick = async () => {
     const btn = $("btnFmPreviewPdf");
     btn.disabled = true;
-    btn.textContent = "Building 5 pages...";
+    btn.textContent = "Building PDF...";
     try {
-      state.book.frontMatter = readForm();
+      syncFromDom();
       saveFrontMatter();
-      renderStatus();
+      renderAll();
       const fontBytes = await ensureFonts();
       const bytes = await exportFrontMatterPDF({ PDFLib: window.PDFLib, fontkit: window.fontkit, fontBytes, book: state.book });
       const blob = new Blob([bytes], { type: "application/pdf" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "front_matter_pages_1_to_5.pdf";
+      a.download = `front_pages_1_to_${pages.length}.pdf`;
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
       alert("Export failed: " + err.message);
     } finally {
       btn.disabled = false;
-      btn.textContent = "Download Pages 1–5 Only";
+      btn.textContent = "Download Front Pages Only";
     }
   };
-};
+}
+
+$("btnFrontMatter").onclick = renderFrontMatterModal;
 
 $("fileQr").onchange = async (e) => {
   const f = e.target.files?.[0];

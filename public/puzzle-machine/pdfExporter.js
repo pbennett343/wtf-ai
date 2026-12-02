@@ -274,6 +274,19 @@ export const DEFAULT_FRONT_MATTER = {
   p5Subtitle: "Large-print clues on the left, full-size grids on the right.",
 };
 
+export const DEFAULT_FRONT_PAGES = [
+  { kind: "title" },
+  { kind: "copyright" },
+  { kind: "howto" },
+  { kind: "notes" },
+  { kind: "divider" },
+];
+
+export function getFrontPages(book) {
+  if (Array.isArray(book?.frontPages)) return book.frontPages;
+  return DEFAULT_FRONT_PAGES.map((p) => ({ ...p }));
+}
+
 export function mergeFrontMatter(book) {
   const fm = book?.frontMatter || {};
   return {
@@ -562,14 +575,51 @@ export async function drawBackMatterPage(ctx, pageNum, book, qrBytes = null) {
   return page;
 }
 
+/** Custom 16pt+ Front Matter Page */
+export function drawCustomFrontPage(ctx, pageNum, pageDef) {
+  const page = ctx.doc.addPage([PAGE_W, PAGE_H]);
+  const f = frame(pageNum);
+  const { bold, regular } = ctx.fonts;
+  let y = f.top - 24;
+  if (pageDef.heading) {
+    y = headerBar(ctx, page, f, pageDef.heading, "") - 30;
+  }
+  const paragraphs = String(pageDef.body || "").split("\n");
+  for (const para of paragraphs) {
+    if (!para.trim()) { y -= 14; continue; }
+    for (const ln of wrap(para, regular, 16, f.w)) {
+      drawRich(page, ln, { x: f.x, y: y - 16, size: 16, font: regular, color: ctx.black });
+      y -= 23;
+    }
+    y -= 6;
+  }
+  folio(ctx, page, pageNum);
+  return page;
+}
+
+function renderFrontPages(ctx, book) {
+  const fm = mergeFrontMatter(book);
+  const pages = getFrontPages(book);
+  pages.forEach((def, idx) => {
+    const pageNum = idx + 1;
+    switch (def.kind) {
+      case "title":     drawTitlePage(ctx, pageNum, book); break;
+      case "copyright": drawCopyrightPage(ctx, pageNum, book); break;
+      case "howto":     drawHowToPlayPage(ctx, pageNum, book); break;
+      case "notes":     drawNotesPage(ctx, pageNum, book); break;
+      case "divider":   drawSectionDivider(ctx, pageNum, fm.p5PartLabel, fm.p5Title, fm.p5Subtitle); break;
+      case "custom":    drawCustomFrontPage(ctx, pageNum, def); break;
+      case "blank":
+      default:          ctx.doc.addPage([PAGE_W, PAGE_H]); break;
+    }
+  });
+  return pages.length;
+}
+
 export async function exportFrontMatterPDF({ PDFLib, fontkit, fontBytes, book }) {
   const fm = mergeFrontMatter(book);
   const ctx = await createDoc({ PDFLib, fontkit, fontBytes, title: fm.p1Title + " - Front Matter" });
-  drawTitlePage(ctx, 1, book);
-  drawCopyrightPage(ctx, 2, book);
-  drawHowToPlayPage(ctx, 3, book);
-  drawNotesPage(ctx, 4, book);
-  drawSectionDivider(ctx, 5, fm.p5PartLabel, fm.p5Title, fm.p5Subtitle);
+  renderFrontPages(ctx, book);
   return await ctx.doc.save();
 }
 
@@ -582,16 +632,12 @@ export async function exportBookPDF({ PDFLib, fontkit, fontBytes, book, items, q
   const fm = mergeFrontMatter(book);
   const ctx = await createDoc({ PDFLib, fontkit, fontBytes, title: fm.p1Title || book.bookTitle });
 
-  // Front matter (Pages 1-5) so Puzzle 1 Clues land on Even Page 6 and Grid on Odd Page 7
-  drawTitlePage(ctx, 1, book);
-  drawCopyrightPage(ctx, 2, book);
-  drawHowToPlayPage(ctx, 3, book);
-  drawNotesPage(ctx, 4, book);
-  drawSectionDivider(ctx, 5, fm.p5PartLabel, fm.p5Title, fm.p5Subtitle);
+  // Render configured front pages (odd count puts Puzzle 1 Clues on an Even Left page)
+  const frontCount = renderFrontPages(ctx, book);
 
-  const firstPuzzlePage = 6;
-  const answerDividerPage = firstPuzzlePage + items.length * 2; // 6 + 100 = 106
-  const answerKeyStart = answerDividerPage + 1;                  // 107
+  const firstPuzzlePage = frontCount + 1;
+  const answerDividerPage = firstPuzzlePage + items.length * 2;
+  const answerKeyStart = answerDividerPage + 1;
 
   // Puzzles (Pages 6..105)
   items.forEach(({ puzzle, layout }, idx) => {
