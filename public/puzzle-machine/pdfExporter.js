@@ -255,23 +255,23 @@ export const DEFAULT_FRONT_MATTER = {
   p2PrintedInText: "Printed in the United States of America.",
 
   p3HeaderLeft: "HOW TO PLAY",
-  p3HeaderRight: "CLUE KEY",
-  p3Sec1Head: "1. Two-Page Large Print Spread",
-  p3Sec1Body: "Each puzzle spans two facing pages. Read the oversized large-print clues on the left page and write comfortably in the full-width grid on the right page - no flipping back and forth.",
-  p3Sec2Head: "2. Multi-Word Answers: What (8,4) Means",
-  p3Sec2Body: "Crosswords have no spaces between words. Whenever an answer has more than one word, numbers in parentheses at the end of the clue show the letter count of each word:",
-  p3Sec2Bullets: "Late hit, for one (8,4)  ->  PERSONAL FOUL (8 letters, then 4)\nTackle by the back of the pads (5-6)  ->  HORSE-COLLAR (5, hyphen, 6)\nSingle-word answers have no numbers in parentheses.",
-  p3Sec3Head: "3. Fill-in-the-Blank Clues",
-  p3Sec3Body: "A solid underline like Intentional ___ stands for the missing word in a football phrase. Every blank line is the same length - it does not count letters.",
-  p3Sec4Head: "4. Answer Key & 400-Word Glossary",
-  p3Sec4Body: "Stuck on a clue? Check the exact answer page printed at the bottom right of every grid page. After the answer key, browse the A-Z Glossary to learn all 400 football terms.",
+  p3HeaderRight: "",
+  p3Sec1Head: "Multi-Word Answers: (8,4)",
+  p3Sec1Body: "Grids have no spaces. Numbers at the end of a clue show the letters in each word:",
+  p3Sec2Head: "",
+  p3Sec2Body: "",
+  p3Sec2Bullets: "Late hit, for one (8,4) = PERSONAL FOUL (8 letters, 4 letters)\nTackle by the back of the pads (5-6) = HORSE-COLLAR (5 letters, 6 letters)",
+  p3Sec3Head: "Blank Lines",
+  p3Sec3Body: "A blank line (like Intentional ___) stands for the missing word. All blank lines are the same length.",
+  p3Sec4Head: "Answers & Glossary",
+  p3Sec4Body: "Each grid page shows its Answer Key page at the bottom right. All 400 terms are defined A-Z in the back.",
 
   p4OwnerHeading: "THIS BOOK BELONGS TO:",
-  p4NotesHeading: "GAME-DAY NOTES & FAVORITE TERMS",
+  p4NotesHeading: "NOTES",
 
   p5PartLabel: "Part I",
   p5Title: "50 Football Crosswords",
-  p5Subtitle: "Large-print clues on the left, full-size grids on the right.",
+  p5Subtitle: "Clues on the left. Grid on the right.",
 };
 
 export const DEFAULT_FRONT_PAGES = [
@@ -389,11 +389,11 @@ export function drawHowToPlayPage(ctx, pageNum, book) {
 
   const bullets2 = String(fm.p3Sec2Bullets || "").split("\n").map((s) => s.trim()).filter(Boolean);
   const sections = [
-    { head: fm.p3Sec1Head, body: fm.p3Sec1Body },
-    { head: fm.p3Sec2Head, body: fm.p3Sec2Body, bullets: bullets2 },
+    { head: fm.p3Sec1Head, body: fm.p3Sec1Body, bullets: !fm.p3Sec2Head && !fm.p3Sec2Body ? bullets2 : [] },
+    { head: fm.p3Sec2Head, body: fm.p3Sec2Body, bullets: (fm.p3Sec2Head || fm.p3Sec2Body) ? bullets2 : [] },
     { head: fm.p3Sec3Head, body: fm.p3Sec3Body },
     { head: fm.p3Sec4Head, body: fm.p3Sec4Body },
-  ].filter((s) => s.head || s.body);
+  ].filter((s) => s.head || s.body || s.bullets?.length);
 
   for (const sec of sections) {
     if (sec.head) {

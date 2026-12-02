@@ -236,16 +236,17 @@ function renderFrontPageHtml(slot, fm) {
   }
   if (def.kind === "howto") {
     const bullets = String(fm.p3Sec2Bullets || "").split("\n").map((s) => s.trim()).filter(Boolean);
+    const secs = [
+      { head: fm.p3Sec1Head, body: fm.p3Sec1Body, bullets: !fm.p3Sec2Head && !fm.p3Sec2Body ? bullets : [] },
+      { head: fm.p3Sec2Head, body: fm.p3Sec2Body, bullets: (fm.p3Sec2Head || fm.p3Sec2Body) ? bullets : [] },
+      { head: fm.p3Sec3Head, body: fm.p3Sec3Body },
+      { head: fm.p3Sec4Head, body: fm.p3Sec4Body },
+    ].filter((s) => s.head || s.body || s.bullets?.length);
     return {
       cls: "book-page",
-      html: `<div class="fp-box" style="font-size:7.5px;gap:5px;">
+      html: `<div class="fp-box" style="font-size:8px;gap:7px;">
         <div class="clue-header-bar" style="margin-bottom:4px;"><span>${esc(fm.p3HeaderLeft)}</span><span>${esc(fm.p3HeaderRight)}</span></div>
-        <div><strong>${esc(fm.p3Sec1Head)}</strong><br/>${richHtml(fm.p3Sec1Body)}</div>
-        <div><strong>${esc(fm.p3Sec2Head)}</strong><br/>${richHtml(fm.p3Sec2Body)}
-          ${bullets.map((b) => `<div style="padding-left:8px;">- ${richHtml(b)}</div>`).join("")}
-        </div>
-        <div><strong>${esc(fm.p3Sec3Head)}</strong><br/>${richHtml(fm.p3Sec3Body)}</div>
-        <div><strong>${esc(fm.p3Sec4Head)}</strong><br/>${richHtml(fm.p3Sec4Body)}</div>
+        ${secs.map((s) => `<div>${s.head ? `<strong>${esc(s.head)}</strong><br/>` : ""}${s.body ? richHtml(s.body) : ""}${(s.bullets || []).map((b) => `<div style="padding-left:8px;">- ${richHtml(b)}</div>`).join("")}</div>`).join("")}
       </div><div class="page-folio">${num}</div>`,
     };
   }
