@@ -1216,6 +1216,13 @@ export default function Home() {
                                         <span className="text-xl">✂️</span>
                                         <span className="text-sm font-black uppercase text-[#3b3b6d] tracking-tight">Clip Maker</span>
                                     </a>
+                                    <a
+                                        href="/puzzle-machine/index.html"
+                                        className="flex items-center justify-center gap-2 p-4 rounded-xl border-2 border-transparent transition-all active:scale-95 bg-white hover:border-[#b42434]"
+                                    >
+                                        <span className="text-xl">🧩</span>
+                                        <span className="text-sm font-black uppercase text-[#3b3b6d] tracking-tight">KDP Puzzles</span>
+                                    </a>
                                 </div>
                             </div>
                         )}

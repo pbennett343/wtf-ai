@@ -1,0 +1,3 @@
+Arimo (Regular/Bold, Latin subset via Fontsource) by Steve Matteson / Google.
+Licensed under the Apache License, Version 2.0 - free for commercial use and embedding.
+https://www.apache.org/licenses/LICENSE-2.0

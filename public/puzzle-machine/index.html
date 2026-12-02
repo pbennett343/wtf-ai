@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KDP Puzzle Machine — WTF.ai</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="./vendor/pdf-lib.min.js"></script>
+  <script src="./vendor/fontkit.umd.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">KDP</div>
+      <div>
+        <h1>Puzzle Machine</h1>
+        <p>8.5" × 11" Large Print Crossword Studio · Embedded Fonts · Print-Ready Vector PDF</p>
+      </div>
+    </div>
+    <div class="actions">
+      <a href="/" class="btn btn-ghost">← WTF.ai Home</a>
+      <button id="btnLoadBook1" class="btn btn-secondary">Load Book 1 (50 Puzzles)</button>
+      <label class="btn btn-secondary" style="margin:0;">
+        Upload JSON
+        <input id="fileJson" type="file" accept=".json,application/json" hidden />
+      </label>
+      <button id="btnPasteJson" class="btn btn-secondary">Paste JSON</button>
+      <label class="btn btn-secondary" style="margin:0;" title="Optional QR code for final CTA page">
+        <span id="qrLabel">QR Image (Optional)</span>
+        <input id="fileQr" type="file" accept="image/png,image/jpeg" hidden />
+      </label>
+      <button id="btnExportPdf" class="btn btn-primary">Export Print PDF</button>
+    </div>
+  </header>
+
+  <section class="status-strip">
+    <div class="meta-pills">
+      <span id="bookTitleBadge" class="pill">Loading...</span>
+      <span id="lintBadge" class="pill">Linter: —</span>
+      <span id="glossaryBadge" class="pill">Glossary: —</span>
+      <span id="pageEstBadge" class="pill">Est. Pages: —</span>
+      <span id="approvedBadge" class="pill">Approved: 0 / 0</span>
+    </div>
+    <div class="actions">
+      <button id="btnApproveAll" class="btn btn-secondary">Approve All</button>
+    </div>
+  </section>
+
+  <nav class="puzzle-nav">
+    <button id="btnPrev" class="btn btn-secondary">◀ Prev</button>
+    <div id="puzzlePills" class="puzzle-pills"></div>
+    <button id="btnNext" class="btn btn-secondary">Next ▶</button>
+  </nav>
+
+  <main class="workspace">
+    <section class="panel">
+      <div class="panel-head">
+        <h2 id="spreadTitle">Puzzle 1 Spread Preview</h2>
+        <span id="spreadStats" class="pill">0 words · 0 crossings</span>
+      </div>
+      <div class="spread">
+        <div class="book-page" id="leftPagePreview"></div>
+        <div class="book-page" id="rightPagePreview"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Single-Pass QA Inspector</h2>
+        <div class="qa-controls">
+          <button id="btnRegen" class="btn btn-secondary">Regenerate Grid</button>
+          <label class="approve-box">
+            <input id="chkApprove" type="checkbox" />
+            <span>Approved</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="solved">Solved Grid</button>
+        <button class="tab-btn" data-tab="clues">Clues & Answers</button>
+        <button class="tab-btn" data-tab="glossary">Glossary Terms</button>
+      </div>
+
+      <div id="tabSolved"></div>
+      <div id="tabClues" class="checklist" hidden></div>
+      <div id="tabGlossary" class="checklist" hidden></div>
+    </section>
+  </main>
+
+  <div id="modal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <strong id="modalTitle">Details</strong>
+        <button id="btnCloseModal" class="btn btn-ghost">Close</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
