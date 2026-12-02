@@ -145,6 +145,54 @@ body {
   background: #22c55e;
 }
 .p-pill.has-err { border-color: var(--bad); color: var(--bad); }
+.p-pill.front-pill {
+  width: auto;
+  padding: 0 9px;
+  background: #f0f2fa;
+  color: var(--navy);
+  border-color: #c5cbe0;
+}
+.p-pill.front-pill.active {
+  background: var(--crimson);
+  color: #fff;
+  border-color: var(--crimson);
+}
+.fp-box {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  font-size: 9px;
+  line-height: 1.35;
+}
+.fp-center {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.fp-badge {
+  background: #000;
+  color: #fff;
+  font-weight: 800;
+  font-size: 7.5px;
+  padding: 3px 8px;
+  margin-bottom: 18px;
+  letter-spacing: 0.04em;
+}
+.fp-title { font-weight: 900; font-size: 14px; line-height: 1.2; text-transform: uppercase; }
+.fp-rule { width: 55%; height: 1.5px; background: #000; margin: 12px auto; }
+.fp-sub { font-size: 9px; color: #222; max-width: 85%; }
+.fp-feat { border: 1px solid #000; padding: 6px 10px; margin-top: 16px; font-size: 7.5px; }
+.fp-author { margin-top: auto; padding-bottom: 10px; font-weight: 800; font-size: 9.5px; }
+.fp-cover-stub {
+  background: #eef0f6;
+  border: 1px dashed #b8bfd4;
+  color: #6b7280;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+}
 
 .workspace {
   display: grid;

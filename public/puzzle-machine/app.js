@@ -9,6 +9,8 @@ const state = {
   layouts: {},
   lints: {},
   approved: new Set(),
+  viewKind: "puzzle",   // "front" | "puzzle"
+  frontSpreadIdx: 0,
   currentIdx: 0,
   qrBytes: null,
   fontBytes: null,
@@ -138,19 +140,41 @@ function renderStatus() {
   $("approvedBadge").textContent = `Approved: ${state.approved.size} / ${puzzles.length}`;
 }
 
+function getFrontSpreads() {
+  const pages = getFrontPages(state.book);
+  if (!pages.length) return [];
+  const spreads = [{ label: "P1", left: null, right: { def: pages[0], num: 1 } }];
+  for (let i = 1; i < pages.length; i += 2) {
+    const left = { def: pages[i], num: i + 1 };
+    const right = pages[i + 1] ? { def: pages[i + 1], num: i + 2 } : null;
+    spreads.push({ label: right ? `P${i + 1}-${i + 2}` : `P${i + 1}`, left, right });
+  }
+  return spreads;
+}
+
 function renderPills() {
   const wrap = $("puzzlePills");
   wrap.innerHTML = "";
+  const frontSpreads = getFrontSpreads();
+  frontSpreads.forEach((sp, sIdx) => {
+    const btn = document.createElement("button");
+    btn.textContent = sp.label;
+    btn.className = "p-pill front-pill" + (state.viewKind === "front" && state.frontSpreadIdx === sIdx ? " active" : "");
+    btn.title = `Preview Front ${sp.label}`;
+    btn.onclick = () => { state.viewKind = "front"; state.frontSpreadIdx = sIdx; renderAll(); };
+    wrap.appendChild(btn);
+  });
+
   state.book.puzzles.forEach((p, idx) => {
     const btn = document.createElement("button");
     btn.textContent = p.id;
     const hasErr = (state.lints[p.id]?.errors.length || 0) > 0;
     btn.className = "p-pill"
-      + (idx === state.currentIdx ? " active" : "")
+      + (state.viewKind === "puzzle" && idx === state.currentIdx ? " active" : "")
       + (state.approved.has(p.id) ? " approved" : "")
       + (hasErr ? " has-err" : "");
     btn.title = `Puzzle ${p.id}: ${p.themeTitle}`;
-    btn.onclick = () => { state.currentIdx = idx; renderAll(); };
+    btn.onclick = () => { state.viewKind = "puzzle"; state.currentIdx = idx; renderAll(); };
     wrap.appendChild(btn);
   });
 }
@@ -176,8 +200,136 @@ function renderGridHtml(layout, { solved = false, mini = false } = {}) {
   return `<div class="cw-grid${mini ? " mini" : ""}">${cells.join("")}</div>`;
 }
 
+function richHtml(s) {
+  return esc(s).replace(/_{2,}/g, '<span class="clue-blank"></span>');
+}
+
+function renderFrontPageHtml(slot, fm) {
+  if (!slot) {
+    return { cls: "book-page fp-cover-stub", html: "<span>Inside Front Cover<br/>(Not part of manuscript)</span>" };
+  }
+  const { def, num } = slot;
+  if (def.kind === "title") {
+    return {
+      cls: "book-page",
+      html: `<div class="fp-box fp-center">
+        ${fm.p1Badge ? `<div class="fp-badge">${esc(fm.p1Badge)}</div>` : ""}
+        <div class="fp-title">${esc(fm.p1Title)}</div>
+        <div class="fp-rule"></div>
+        <div class="fp-sub">${esc(fm.p1Subtitle)}</div>
+        ${(fm.p1BoxLine1 || fm.p1BoxLine2) ? `<div class="fp-feat"><strong>${esc(fm.p1BoxLine1)}</strong><div>${esc(fm.p1BoxLine2)}</div></div>` : ""}
+        ${fm.p1Author ? `<div class="fp-author">By ${esc(fm.p1Author.replace(/^by\s+/i, ""))}</div>` : ""}
+      </div>`,
+    };
+  }
+  if (def.kind === "copyright") {
+    return {
+      cls: "book-page",
+      html: `<div class="fp-box" style="justify-content:center;gap:6px;font-size:8px;">
+        <div><strong>${esc(fm.p1Title)}</strong><br/>${esc(fm.p1Subtitle)}</div>
+        <div><strong>${esc(fm.p2CopyrightLine)}</strong><br/>${esc(fm.p2RightsText)}</div>
+        <div>${esc(fm.p2EditionText)}</div>
+        <div>${esc(fm.p2DisclaimerText)}</div>
+        <div>${esc(fm.p2PrintedInText)}</div>
+      </div>`,
+    };
+  }
+  if (def.kind === "howto") {
+    const bullets = String(fm.p3Sec2Bullets || "").split("\n").map((s) => s.trim()).filter(Boolean);
+    return {
+      cls: "book-page",
+      html: `<div class="fp-box" style="font-size:7.5px;gap:5px;">
+        <div class="clue-header-bar" style="margin-bottom:4px;"><span>${esc(fm.p3HeaderLeft)}</span><span>${esc(fm.p3HeaderRight)}</span></div>
+        <div><strong>${esc(fm.p3Sec1Head)}</strong><br/>${richHtml(fm.p3Sec1Body)}</div>
+        <div><strong>${esc(fm.p3Sec2Head)}</strong><br/>${richHtml(fm.p3Sec2Body)}
+          ${bullets.map((b) => `<div style="padding-left:8px;">- ${richHtml(b)}</div>`).join("")}
+        </div>
+        <div><strong>${esc(fm.p3Sec3Head)}</strong><br/>${richHtml(fm.p3Sec3Body)}</div>
+        <div><strong>${esc(fm.p3Sec4Head)}</strong><br/>${richHtml(fm.p3Sec4Body)}</div>
+      </div><div class="page-folio">${num}</div>`,
+    };
+  }
+  if (def.kind === "notes") {
+    return {
+      cls: "book-page",
+      html: `<div class="fp-box" style="gap:8px;padding-top:8px;">
+        <div><strong>${esc(fm.p4OwnerHeading)}</strong><div style="border-bottom:1px solid #000;height:14px;"></div></div>
+        <div style="margin-top:6px;"><strong>${esc(fm.p4NotesHeading)}</strong>
+          ${Array.from({ length: 11 }, () => '<div style="border-bottom:0.5px solid #999;height:14px;"></div>').join("")}
+        </div>
+      </div><div class="page-folio">${num}</div>`,
+    };
+  }
+  if (def.kind === "divider") {
+    return {
+      cls: "book-page",
+      html: `<div class="fp-box fp-center">
+        ${fm.p5PartLabel ? `<div style="font-weight:800;font-size:9px;margin-bottom:6px;">${esc(fm.p5PartLabel.toUpperCase())}</div>` : ""}
+        <div style="background:#000;color:#fff;width:100%;padding:8px;font-weight:900;font-size:12px;">${esc(fm.p5Title.toUpperCase())}</div>
+        ${fm.p5Subtitle ? `<div style="margin-top:10px;font-size:8.5px;">${esc(fm.p5Subtitle)}</div>` : ""}
+      </div><div class="page-folio">${num}</div>`,
+    };
+  }
+  if (def.kind === "custom") {
+    return {
+      cls: "book-page",
+      html: `<div class="fp-box" style="font-size:8px;gap:6px;">
+        ${def.heading ? `<div class="clue-header-bar"><span>${esc(def.heading)}</span><span></span></div>` : ""}
+        <div>${richHtml(def.body || "").replace(/\n/g, "<br/>")}</div>
+      </div><div class="page-folio">${num}</div>`,
+    };
+  }
+  return { cls: "book-page fp-cover-stub", html: `<span>Blank Page<br/>(Page ${num})</span>` };
+}
+
 function renderCurrent() {
   const puzzles = state.book.puzzles;
+  const fm = mergeFrontMatter(state.book);
+  const qaControls = document.querySelector(".qa-controls");
+  const tabsEl = document.querySelector(".tabs");
+
+  if (state.viewKind === "front") {
+    const spreads = getFrontSpreads();
+    if (state.frontSpreadIdx >= spreads.length) state.frontSpreadIdx = Math.max(0, spreads.length - 1);
+    const sp = spreads[state.frontSpreadIdx];
+    $("spreadTitle").textContent = sp ? `Front Pages (${sp.label})` : "Front Pages (None)";
+    $("spreadStats").textContent = `${getFrontPages(state.book).length} front pages total`;
+    if (qaControls) qaControls.style.visibility = "hidden";
+    if (tabsEl) tabsEl.style.display = "none";
+
+    const lp = renderFrontPageHtml(sp?.left || null, fm);
+    const rp = renderFrontPageHtml(sp?.right || null, fm);
+    $("leftPagePreview").className = lp.cls;
+    $("leftPagePreview").innerHTML = lp.html;
+    $("rightPagePreview").className = rp.cls;
+    $("rightPagePreview").innerHTML = rp.html;
+
+    $("tabSolved").hidden = false;
+    $("tabClues").hidden = true;
+    $("tabGlossary").hidden = true;
+    $("tabSolved").innerHTML = `
+      <div style="padding:12px;background:#fafbfe;border:1px solid #d7dbe6;border-radius:10px;font-size:13px;line-height:1.5;">
+        <p style="margin-top:0;"><strong>Viewing Front Matter (${sp?.label || "Empty"})</strong></p>
+        <p>Use the <strong>Front Pages</strong> button to edit text, delete/reorder pages, or insert blank pages while keeping Puzzle 1 aligned on a Left/Even page.</p>
+        <button id="btnInlineEditFm" class="btn btn-primary">Edit Front Pages</button>
+      </div>`;
+    $("btnInlineEditFm").onclick = renderFrontMatterModal;
+    return;
+  }
+
+  if (qaControls) qaControls.style.visibility = "visible";
+  if (tabsEl) tabsEl.style.display = "flex";
+  $("leftPagePreview").className = "book-page";
+  $("rightPagePreview").className = "book-page";
+  document.querySelectorAll(".tab-btn").forEach((b) => {
+    const t = b.dataset.tab;
+    if (b.classList.contains("active")) {
+      $("tabSolved").hidden = t !== "solved";
+      $("tabClues").hidden = t !== "clues";
+      $("tabGlossary").hidden = t !== "glossary";
+    }
+  });
+
   const p = puzzles[state.currentIdx];
   const l = state.layouts[p.id];
   const frontCount = getFrontPages(state.book).length;
@@ -282,12 +434,28 @@ async function loadDefaultBook1() {
 $("btnLoadBook1").onclick = () => loadDefaultBook1();
 $("btnPrev").onclick = () => {
   if (!state.book) return;
-  state.currentIdx = (state.currentIdx - 1 + state.book.puzzles.length) % state.book.puzzles.length;
+  const spreads = getFrontSpreads();
+  if (state.viewKind === "puzzle") {
+    if (state.currentIdx > 0) state.currentIdx--;
+    else if (spreads.length) { state.viewKind = "front"; state.frontSpreadIdx = spreads.length - 1; }
+    else state.currentIdx = state.book.puzzles.length - 1;
+  } else {
+    if (state.frontSpreadIdx > 0) state.frontSpreadIdx--;
+    else { state.viewKind = "puzzle"; state.currentIdx = state.book.puzzles.length - 1; }
+  }
   renderAll();
 };
 $("btnNext").onclick = () => {
   if (!state.book) return;
-  state.currentIdx = (state.currentIdx + 1) % state.book.puzzles.length;
+  const spreads = getFrontSpreads();
+  if (state.viewKind === "front") {
+    if (state.frontSpreadIdx < spreads.length - 1) state.frontSpreadIdx++;
+    else { state.viewKind = "puzzle"; state.currentIdx = 0; }
+  } else {
+    if (state.currentIdx < state.book.puzzles.length - 1) state.currentIdx++;
+    else if (spreads.length) { state.viewKind = "front"; state.frontSpreadIdx = 0; }
+    else state.currentIdx = 0;
+  }
   renderAll();
 };
 $("chkApprove").onchange = (e) => {

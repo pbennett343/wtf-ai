@@ -242,22 +242,22 @@ function drawCenteredInFrame(page, f, text, y, size, font, color) {
 
 export const DEFAULT_FRONT_MATTER = {
   p1Badge: "LARGE PRINT EDITION",
-  p1Title: "Football Terms Crossword Dictionary",
-  p1Subtitle: "50 Large Print Puzzles + A-Z Glossary of 400 Football Words",
-  p1BoxLine1: "18pt Clues  |  Full-Page Grids  |  16pt Glossary",
-  p1BoxLine2: "Every Single Answer Is Real American Football",
+  p1Title: "Football Crossword Puzzle Dictionary",
+  p1Subtitle: "50 Large Print Crossword Puzzles for Adults & Seniors + A-Z Glossary of 400 Football Terms",
+  p1BoxLine1: "",
+  p1BoxLine2: "",
   p1Author: "Peyton Bennett",
 
   p2CopyrightLine: "Copyright (c) 2026 Peyton Bennett. All rights reserved.",
   p2RightsText: "No part of this book may be reproduced or transmitted in any form without written permission from the publisher, except for brief quotations.",
-  p2EditionText: "Large Print Edition: Clues set in 18-point type; glossary and front matter set in 16-point type or larger.",
+  p2EditionText: "Large Print Edition",
   p2DisclaimerText: "Disclaimer: This book is an independent guide to American football terminology and is not affiliated with, sponsored by, or endorsed by any professional or collegiate football league or team.",
   p2PrintedInText: "Printed in the United States of America.",
 
   p3HeaderLeft: "HOW TO PLAY",
   p3HeaderRight: "CLUE KEY",
   p3Sec1Head: "1. Two-Page Large Print Spread",
-  p3Sec1Body: "Each puzzle spans two facing pages. Read the oversized 18-point clues on the left page and write comfortably in the full-width grid on the right page - no flipping back and forth.",
+  p3Sec1Body: "Each puzzle spans two facing pages. Read the oversized large-print clues on the left page and write comfortably in the full-width grid on the right page - no flipping back and forth.",
   p3Sec2Head: "2. Multi-Word Answers: What (8,4) Means",
   p3Sec2Body: "Crosswords have no spaces between words. Whenever an answer has more than one word, numbers in parentheses at the end of the clue show the letter count of each word:",
   p3Sec2Bullets: "Late hit, for one (8,4)  ->  PERSONAL FOUL (8 letters, then 4)\nTackle by the back of the pads (5-6)  ->  HORSE-COLLAR (5, hyphen, 6)\nSingle-word answers have no numbers in parentheses.",
