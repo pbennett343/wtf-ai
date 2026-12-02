@@ -1,6 +1,6 @@
 import { generateCrossword, enumeration } from "./crosswordSolver.js";
 import { lintPuzzle, lintLayout } from "./linter.js";
-import { exportBookPDF } from "./pdfExporter.js";
+import { exportBookPDF, exportFrontMatterPDF, DEFAULT_FRONT_MATTER, mergeFrontMatter } from "./pdfExporter.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -42,12 +42,30 @@ function loadApproved() {
   } catch (_) {}
 }
 
+function frontMatterKey() {
+  return "kdp_pm_front_" + (state.book?.bookTitle || "default");
+}
+
+function saveFrontMatter() {
+  try {
+    localStorage.setItem(frontMatterKey(), JSON.stringify(state.book?.frontMatter || {}));
+  } catch (_) {}
+}
+
+function loadFrontMatter() {
+  try {
+    const raw = localStorage.getItem(frontMatterKey());
+    if (raw) state.book.frontMatter = { ...(state.book.frontMatter || {}), ...JSON.parse(raw) };
+  } catch (_) {}
+}
+
 function loadBook(book, cachedLayouts = null) {
   state.book = book;
   state.layouts = {};
   state.lints = {};
   state.currentIdx = 0;
   loadApproved();
+  loadFrontMatter();
 
   for (const p of book.puzzles) {
     const pre = lintPuzzle(p);
@@ -85,7 +103,8 @@ function renderStatus() {
     errCount += state.lints[p.id]?.errors.length || 0;
     warnCount += state.lints[p.id]?.warnings.length || 0;
   }
-  $("bookTitleBadge").textContent = `${state.book.bookTitle} (${puzzles.length} puzzles)`;
+  const fm = mergeFrontMatter(state.book);
+  $("bookTitleBadge").textContent = `${fm.p1Title} (${puzzles.length} puzzles)`;
 
   const lb = $("lintBadge");
   if (errCount > 0) {
@@ -324,6 +343,118 @@ $("btnPasteJson").onclick = () => {
   };
 };
 
+$("btnFrontMatter").onclick = () => {
+  if (!state.book) return;
+  const fm = mergeFrontMatter(state.book);
+  const f = (id, label, val, multi = false) => `
+    <div class="fm-field">
+      <label for="fm_${id}">${label}</label>
+      ${multi
+        ? `<textarea id="fm_${id}">${esc(val)}</textarea>`
+        : `<input id="fm_${id}" type="text" value="${esc(val)}" />`}
+    </div>`;
+
+  openModal("Edit Front Matter (Pages 1–5)", `
+    <p style="margin-top:0;color:#5a6075;">Edits save automatically in your browser and apply to Pages 1–5 without touching any of the 50 puzzles. Use <code>___</code> for a clean fill-in blank line.</p>
+    <div class="fm-group">
+      <h3>Page 1 — Title Page</h3>
+      ${f("p1Badge", "Top Badge", fm.p1Badge)}
+      ${f("p1Title", "Main Book Title", fm.p1Title)}
+      ${f("p1Subtitle", "Subtitle", fm.p1Subtitle)}
+      ${f("p1BoxLine1", "Feature Box Line 1", fm.p1BoxLine1)}
+      ${f("p1BoxLine2", "Feature Box Line 2", fm.p1BoxLine2)}
+      ${f("p1Author", "Author", fm.p1Author)}
+    </div>
+    <div class="fm-group">
+      <h3>Page 2 — Copyright Page</h3>
+      ${f("p2CopyrightLine", "Copyright Line", fm.p2CopyrightLine)}
+      ${f("p2RightsText", "Rights Notice", fm.p2RightsText, true)}
+      ${f("p2EditionText", "Large Print Edition Note", fm.p2EditionText, true)}
+      ${f("p2DisclaimerText", "Disclaimer", fm.p2DisclaimerText, true)}
+      ${f("p2PrintedInText", "Printed In Line", fm.p2PrintedInText)}
+    </div>
+    <div class="fm-group">
+      <h3>Page 3 — How to Play & Clue Key</h3>
+      ${f("p3HeaderLeft", "Header Bar Left", fm.p3HeaderLeft)}
+      ${f("p3HeaderRight", "Header Bar Right", fm.p3HeaderRight)}
+      ${f("p3Sec1Head", "Section 1 Heading", fm.p3Sec1Head)}
+      ${f("p3Sec1Body", "Section 1 Body", fm.p3Sec1Body, true)}
+      ${f("p3Sec2Head", "Section 2 Heading", fm.p3Sec2Head)}
+      ${f("p3Sec2Body", "Section 2 Body", fm.p3Sec2Body, true)}
+      ${f("p3Sec2Bullets", "Section 2 Examples (one per line)", fm.p3Sec2Bullets, true)}
+      ${f("p3Sec3Head", "Section 3 Heading", fm.p3Sec3Head)}
+      ${f("p3Sec3Body", "Section 3 Body", fm.p3Sec3Body, true)}
+      ${f("p3Sec4Head", "Section 4 Heading", fm.p3Sec4Head)}
+      ${f("p3Sec4Body", "Section 4 Body", fm.p3Sec4Body, true)}
+    </div>
+    <div class="fm-group">
+      <h3>Page 4 — Ownership & Notes Page</h3>
+      ${f("p4OwnerHeading", "Ownership Heading", fm.p4OwnerHeading)}
+      ${f("p4NotesHeading", "Notes Heading", fm.p4NotesHeading)}
+    </div>
+    <div class="fm-group">
+      <h3>Page 5 — Part I Section Divider</h3>
+      ${f("p5PartLabel", "Part Label", fm.p5PartLabel)}
+      ${f("p5Title", "Section Title", fm.p5Title)}
+      ${f("p5Subtitle", "Section Subtitle", fm.p5Subtitle)}
+    </div>
+    <div class="fm-actions">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button id="btnFmReset" class="btn btn-secondary">Reset Defaults</button>
+        <button id="btnFmPreviewPdf" class="btn btn-secondary">Download Pages 1–5 Only</button>
+      </div>
+      <button id="btnFmSave" class="btn btn-primary">Save Pages 1–5</button>
+    </div>
+  `);
+
+  const readForm = () => {
+    const out = {};
+    for (const k of Object.keys(DEFAULT_FRONT_MATTER)) {
+      out[k] = $("fm_" + k)?.value ?? DEFAULT_FRONT_MATTER[k];
+    }
+    return out;
+  };
+
+  $("btnFmSave").onclick = () => {
+    state.book.frontMatter = readForm();
+    saveFrontMatter();
+    renderStatus();
+    closeModal();
+  };
+
+  $("btnFmReset").onclick = () => {
+    state.book.frontMatter = { ...DEFAULT_FRONT_MATTER };
+    saveFrontMatter();
+    renderStatus();
+    $("btnFrontMatter").click();
+  };
+
+  $("btnFmPreviewPdf").onclick = async () => {
+    const btn = $("btnFmPreviewPdf");
+    btn.disabled = true;
+    btn.textContent = "Building 5 pages...";
+    try {
+      state.book.frontMatter = readForm();
+      saveFrontMatter();
+      renderStatus();
+      const fontBytes = await ensureFonts();
+      const bytes = await exportFrontMatterPDF({ PDFLib: window.PDFLib, fontkit: window.fontkit, fontBytes, book: state.book });
+      const blob = new Blob([bytes], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "front_matter_pages_1_to_5.pdf";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert("Export failed: " + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Download Pages 1–5 Only";
+    }
+  };
+};
+
 $("fileQr").onchange = async (e) => {
   const f = e.target.files?.[0];
   if (!f) return;
@@ -351,7 +482,8 @@ $("btnExportPdf").onclick = async () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = (state.book.bookTitle || "kdp_puzzle_book").toLowerCase().replace(/[^a-z0-9]+/g, "_") + ".pdf";
+    const titleSlug = (mergeFrontMatter(state.book).p1Title || "kdp_puzzle_book").toLowerCase().replace(/[^a-z0-9]+/g, "_");
+    a.download = titleSlug + ".pdf";
     a.click();
     URL.revokeObjectURL(url);
   } catch (err) {

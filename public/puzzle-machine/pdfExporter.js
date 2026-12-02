@@ -240,21 +240,69 @@ function drawCenteredInFrame(page, f, text, y, size, font, color) {
   page.drawText(s, { x: f.x + (f.w - w) / 2, y, size, font, color });
 }
 
+export const DEFAULT_FRONT_MATTER = {
+  p1Badge: "LARGE PRINT EDITION",
+  p1Title: "Football Terms Crossword Dictionary",
+  p1Subtitle: "50 Large Print Puzzles + A-Z Glossary of 400 Football Words",
+  p1BoxLine1: "18pt Clues  |  Full-Page Grids  |  16pt Glossary",
+  p1BoxLine2: "Every Single Answer Is Real American Football",
+  p1Author: "Peyton Bennett",
+
+  p2CopyrightLine: "Copyright (c) 2026 Peyton Bennett. All rights reserved.",
+  p2RightsText: "No part of this book may be reproduced or transmitted in any form without written permission from the publisher, except for brief quotations.",
+  p2EditionText: "Large Print Edition: Clues set in 18-point type; glossary and front matter set in 16-point type or larger.",
+  p2DisclaimerText: "Disclaimer: This book is an independent guide to American football terminology and is not affiliated with, sponsored by, or endorsed by any professional or collegiate football league or team.",
+  p2PrintedInText: "Printed in the United States of America.",
+
+  p3HeaderLeft: "HOW TO PLAY",
+  p3HeaderRight: "CLUE KEY",
+  p3Sec1Head: "1. Two-Page Large Print Spread",
+  p3Sec1Body: "Each puzzle spans two facing pages. Read the oversized 18-point clues on the left page and write comfortably in the full-width grid on the right page - no flipping back and forth.",
+  p3Sec2Head: "2. Multi-Word Answers: What (8,4) Means",
+  p3Sec2Body: "Crosswords have no spaces between words. Whenever an answer has more than one word, numbers in parentheses at the end of the clue show the letter count of each word:",
+  p3Sec2Bullets: "Late hit, for one (8,4)  ->  PERSONAL FOUL (8 letters, then 4)\nTackle by the back of the pads (5-6)  ->  HORSE-COLLAR (5, hyphen, 6)\nSingle-word answers have no numbers in parentheses.",
+  p3Sec3Head: "3. Fill-in-the-Blank Clues",
+  p3Sec3Body: "A solid underline like Intentional ___ stands for the missing word in a football phrase. Every blank line is the same length - it does not count letters.",
+  p3Sec4Head: "4. Answer Key & 400-Word Glossary",
+  p3Sec4Body: "Stuck on a clue? Check the exact answer page printed at the bottom right of every grid page. After the answer key, browse the A-Z Glossary to learn all 400 football terms.",
+
+  p4OwnerHeading: "THIS BOOK BELONGS TO:",
+  p4NotesHeading: "GAME-DAY NOTES & FAVORITE TERMS",
+
+  p5PartLabel: "Part I",
+  p5Title: "50 Football Crosswords",
+  p5Subtitle: "Large-print clues on the left, full-size grids on the right.",
+};
+
+export function mergeFrontMatter(book) {
+  const fm = book?.frontMatter || {};
+  return {
+    ...DEFAULT_FRONT_MATTER,
+    p1Title: book?.bookTitle || DEFAULT_FRONT_MATTER.p1Title,
+    p1Subtitle: book?.subtitle || DEFAULT_FRONT_MATTER.p1Subtitle,
+    p1Author: book?.author || DEFAULT_FRONT_MATTER.p1Author,
+    ...fm,
+  };
+}
+
 /** Page 1 (Odd): Title Page */
 export function drawTitlePage(ctx, pageNum, book) {
   const page = ctx.doc.addPage([PAGE_W, PAGE_H]);
   const f = frame(pageNum);
   const { bold, regular } = ctx.fonts;
+  const fm = mergeFrontMatter(book);
 
   // Top badge
-  const badge = "LARGE PRINT EDITION";
-  const bw = bold.widthOfTextAtSize(badge, 16) + 32;
-  const bx = f.x + (f.w - bw) / 2;
-  page.drawRectangle({ x: bx, y: f.top - 96, width: bw, height: 32, color: ctx.black });
-  drawCenteredInFrame(page, f, badge, f.top - 86, 16, bold, ctx.white);
+  const badge = sanitize(fm.p1Badge);
+  if (badge) {
+    const bw = bold.widthOfTextAtSize(badge, 16) + 32;
+    const bx = f.x + (f.w - bw) / 2;
+    page.drawRectangle({ x: bx, y: f.top - 96, width: bw, height: 32, color: ctx.black });
+    drawCenteredInFrame(page, f, badge, f.top - 86, 16, bold, ctx.white);
+  }
 
   // Main title
-  const titleLines = wrap(String(book.bookTitle || "Football Terms Crossword Dictionary").toUpperCase(), bold, 34, f.w - 20);
+  const titleLines = wrap(String(fm.p1Title || "").toUpperCase(), bold, 34, f.w - 20);
   let y = f.top - 190;
   for (const ln of titleLines) {
     drawCenteredInFrame(page, f, ln, y, 34, bold, ctx.black);
@@ -266,21 +314,24 @@ export function drawTitlePage(ctx, pageNum, book) {
   y -= 50;
 
   // Subtitle
-  const subLines = wrap(book.subtitle || "50 Large Print Puzzles + A-Z Glossary of 400 Football Words", regular, 19, f.w - 40);
+  const subLines = wrap(fm.p1Subtitle, regular, 19, f.w - 40);
   for (const ln of subLines) {
     drawCenteredInFrame(page, f, ln, y, 19, regular, ctx.black);
     y -= 28;
   }
 
   // Feature box
-  const boxY = f.bottom + 140;
-  page.drawRectangle({ x: f.x + 40, y: boxY, width: f.w - 80, height: 86, borderColor: ctx.black, borderWidth: 1.5 });
-  drawCenteredInFrame(page, f, "18pt Clues  |  Full-Page Grids  |  16pt Glossary", boxY + 52, 16, bold, ctx.black);
-  drawCenteredInFrame(page, f, "Every Single Answer Is Real American Football", boxY + 24, 16, regular, ctx.black);
+  if (fm.p1BoxLine1 || fm.p1BoxLine2) {
+    const boxY = f.bottom + 140;
+    page.drawRectangle({ x: f.x + 40, y: boxY, width: f.w - 80, height: 86, borderColor: ctx.black, borderWidth: 1.5 });
+    if (fm.p1BoxLine1) drawCenteredInFrame(page, f, fm.p1BoxLine1, boxY + 52, 16, bold, ctx.black);
+    if (fm.p1BoxLine2) drawCenteredInFrame(page, f, fm.p1BoxLine2, boxY + 24, 16, regular, ctx.black);
+  }
 
   // Author
-  if (book.author) {
-    drawCenteredInFrame(page, f, `By ${book.author}`, f.bottom + 48, 20, bold, ctx.black);
+  if (fm.p1Author) {
+    const auth = /^by\s+/i.test(fm.p1Author.trim()) ? fm.p1Author.trim() : `By ${fm.p1Author.trim()}`;
+    drawCenteredInFrame(page, f, auth, f.bottom + 48, 20, bold, ctx.black);
   }
   return page;
 }
@@ -290,19 +341,19 @@ export function drawCopyrightPage(ctx, pageNum, book) {
   const page = ctx.doc.addPage([PAGE_W, PAGE_H]);
   const f = frame(pageNum);
   const { bold, regular } = ctx.fonts;
-  const author = sanitize(book.author || "Peyton Bennett");
+  const fm = mergeFrontMatter(book);
   const lines = [
-    { text: book.bookTitle || "Football Terms Crossword Dictionary", font: bold, size: 17 },
-    { text: book.subtitle || "50 Large Print Puzzles + A-Z Glossary of 400 Football Words", font: regular, size: 16 },
+    { text: fm.p1Title, font: bold, size: 17 },
+    { text: fm.p1Subtitle, font: regular, size: 16 },
     { text: "", font: regular, size: 16 },
-    { text: `Copyright (c) 2026 ${author}. All rights reserved.`, font: bold, size: 16 },
-    { text: "No part of this book may be reproduced or transmitted in any form without written permission from the publisher, except for brief quotations.", font: regular, size: 16 },
+    { text: fm.p2CopyrightLine, font: bold, size: 16 },
+    { text: fm.p2RightsText, font: regular, size: 16 },
     { text: "", font: regular, size: 16 },
-    { text: "Large Print Edition: Clues set in 18-point type; glossary and front matter set in 16-point type or larger.", font: regular, size: 16 },
+    { text: fm.p2EditionText, font: regular, size: 16 },
     { text: "", font: regular, size: 16 },
-    { text: "Disclaimer: This book is an independent guide to American football terminology and is not affiliated with, sponsored by, or endorsed by any professional or collegiate football league or team.", font: regular, size: 16 },
+    { text: fm.p2DisclaimerText, font: regular, size: 16 },
     { text: "", font: regular, size: 16 },
-    { text: "Printed in the United States of America.", font: regular, size: 16 },
+    { text: fm.p2PrintedInText, font: regular, size: 16 },
   ];
   let y = f.top - 180;
   for (const item of lines) {
@@ -316,49 +367,38 @@ export function drawCopyrightPage(ctx, pageNum, book) {
 }
 
 /** Page 3 (Odd): How to Play & Clue Key */
-export function drawHowToPlayPage(ctx, pageNum) {
+export function drawHowToPlayPage(ctx, pageNum, book) {
   const page = ctx.doc.addPage([PAGE_W, PAGE_H]);
   const f = frame(pageNum);
   const { bold, regular } = ctx.fonts;
-  let y = headerBar(ctx, page, f, "HOW TO PLAY", "CLUE KEY") - 30;
+  const fm = mergeFrontMatter(book);
+  let y = headerBar(ctx, page, f, fm.p3HeaderLeft, fm.p3HeaderRight) - 30;
 
+  const bullets2 = String(fm.p3Sec2Bullets || "").split("\n").map((s) => s.trim()).filter(Boolean);
   const sections = [
-    {
-      head: "1. Two-Page Large Print Spread",
-      body: "Each puzzle spans two facing pages. Read the oversized 18-point clues on the left page and write comfortably in the full-width grid on the right page - no flipping back and forth.",
-    },
-    {
-      head: "2. Multi-Word Answers: What (8,4) Means",
-      body: "Crosswords have no spaces between words. Whenever an answer has more than one word, numbers in parentheses at the end of the clue show the letter count of each word:",
-      bullets: [
-        "Late hit, for one (8,4)  ->  PERSONAL FOUL (8 letters, then 4)",
-        "Tackle by the back of the pads (5-6)  ->  HORSE-COLLAR (5, hyphen, 6)",
-        "Single-word answers have no numbers in parentheses.",
-      ],
-    },
-    {
-      head: "3. Fill-in-the-Blank Clues",
-      body: "A solid underline like Intentional ___ stands for the missing word in a football phrase. Every blank line is the same length - it does not count letters.",
-    },
-    {
-      head: "4. Answer Key & 400-Word Glossary",
-      body: "Stuck on a clue? Check the exact answer page printed at the bottom right of every grid page. After the answer key, browse the A-Z Glossary to learn all 400 football terms.",
-    },
-  ];
+    { head: fm.p3Sec1Head, body: fm.p3Sec1Body },
+    { head: fm.p3Sec2Head, body: fm.p3Sec2Body, bullets: bullets2 },
+    { head: fm.p3Sec3Head, body: fm.p3Sec3Body },
+    { head: fm.p3Sec4Head, body: fm.p3Sec4Body },
+  ].filter((s) => s.head || s.body);
 
   for (const sec of sections) {
-    page.drawText(sanitize(sec.head), { x: f.x, y: y - 18, size: 18, font: bold, color: ctx.black });
-    y -= 28;
-    for (const ln of wrap(sec.body, regular, 16, f.w)) {
-      drawRich(page, ln, { x: f.x, y: y - 16, size: 16, font: regular, color: ctx.black });
-      y -= 22;
+    if (sec.head) {
+      page.drawText(sanitize(sec.head), { x: f.x, y: y - 18, size: 18, font: bold, color: ctx.black });
+      y -= 28;
     }
-    if (sec.bullets) {
+    if (sec.body) {
+      for (const ln of wrap(sec.body, regular, 16, f.w)) {
+        drawRich(page, ln, { x: f.x, y: y - 16, size: 16, font: regular, color: ctx.black });
+        y -= 22;
+      }
+    }
+    if (sec.bullets?.length) {
       y -= 4;
       for (const b of sec.bullets) {
         const bLines = wrap("- " + b, regular, 16, f.w - 18);
         for (const ln of bLines) {
-          page.drawText(ln, { x: f.x + 18, y: y - 16, size: 16, font: regular, color: ctx.black });
+          drawRich(page, ln, { x: f.x + 18, y: y - 16, size: 16, font: regular, color: ctx.black });
           y -= 22;
         }
       }
@@ -370,16 +410,17 @@ export function drawHowToPlayPage(ctx, pageNum) {
 }
 
 /** Page 4 (Even): Ownership & Notes Page */
-export function drawNotesPage(ctx, pageNum) {
+export function drawNotesPage(ctx, pageNum, book) {
   const page = ctx.doc.addPage([PAGE_W, PAGE_H]);
   const f = frame(pageNum);
   const { bold } = ctx.fonts;
+  const fm = mergeFrontMatter(book);
   let y = f.top - 36;
-  page.drawText("THIS BOOK BELONGS TO:", { x: f.x, y, size: 18, font: bold, color: ctx.black });
+  page.drawText(sanitize(fm.p4OwnerHeading), { x: f.x, y, size: 18, font: bold, color: ctx.black });
   y -= 36;
   page.drawLine({ start: { x: f.x, y }, end: { x: f.x + f.w, y }, thickness: 1.2, color: ctx.black });
   y -= 56;
-  page.drawText("GAME-DAY NOTES & FAVORITE TERMS", { x: f.x, y, size: 18, font: bold, color: ctx.black });
+  page.drawText(sanitize(fm.p4NotesHeading), { x: f.x, y, size: 18, font: bold, color: ctx.black });
   y -= 34;
   while (y > f.bottom + 20) {
     page.drawLine({ start: { x: f.x, y }, end: { x: f.x + f.w, y }, thickness: 0.6, color: ctx.black });
@@ -521,20 +562,32 @@ export async function drawBackMatterPage(ctx, pageNum, book, qrBytes = null) {
   return page;
 }
 
+export async function exportFrontMatterPDF({ PDFLib, fontkit, fontBytes, book }) {
+  const fm = mergeFrontMatter(book);
+  const ctx = await createDoc({ PDFLib, fontkit, fontBytes, title: fm.p1Title + " - Front Matter" });
+  drawTitlePage(ctx, 1, book);
+  drawCopyrightPage(ctx, 2, book);
+  drawHowToPlayPage(ctx, 3, book);
+  drawNotesPage(ctx, 4, book);
+  drawSectionDivider(ctx, 5, fm.p5PartLabel, fm.p5Title, fm.p5Subtitle);
+  return await ctx.doc.save();
+}
+
 /**
  * Exports the entire KDP-ready print book PDF.
  * items: [{ puzzle, layout }] (all puzzles in order)
  * Returns { bytes, pageCount, glossaryCount, answerKeyStart, glossaryStart }
  */
 export async function exportBookPDF({ PDFLib, fontkit, fontBytes, book, items, qrBytes = null }) {
-  const ctx = await createDoc({ PDFLib, fontkit, fontBytes, title: book.bookTitle });
+  const fm = mergeFrontMatter(book);
+  const ctx = await createDoc({ PDFLib, fontkit, fontBytes, title: fm.p1Title || book.bookTitle });
 
   // Front matter (Pages 1-5) so Puzzle 1 Clues land on Even Page 6 and Grid on Odd Page 7
   drawTitlePage(ctx, 1, book);
   drawCopyrightPage(ctx, 2, book);
-  drawHowToPlayPage(ctx, 3);
-  drawNotesPage(ctx, 4);
-  drawSectionDivider(ctx, 5, "Part I", "50 Football Crosswords", "Large-print clues on the left, full-size grids on the right.");
+  drawHowToPlayPage(ctx, 3, book);
+  drawNotesPage(ctx, 4, book);
+  drawSectionDivider(ctx, 5, fm.p5PartLabel, fm.p5Title, fm.p5Subtitle);
 
   const firstPuzzlePage = 6;
   const answerDividerPage = firstPuzzlePage + items.length * 2; // 6 + 100 = 106
