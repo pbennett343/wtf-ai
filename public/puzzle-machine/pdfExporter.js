@@ -85,11 +85,15 @@ function folio(ctx, page, pageNum) {
   page.drawText(s, { x: (PAGE_W - w) / 2, y: 28, size: STYLE.folioSize, font: regular, color: ctx.black });
 }
 
-function headerBar(ctx, page, f, left, right) {
+function headerBar(ctx, page, f, left, right, { center = false } = {}) {
   const { bold } = ctx.fonts;
   const h = 38;
   page.drawRectangle({ x: f.x, y: f.top - h, width: f.w, height: h, color: ctx.black });
-  page.drawText(sanitize(left), { x: f.x + 12, y: f.top - h + 11, size: STYLE.headerSize, font: bold, color: ctx.white });
+  if (center && !right) {
+    drawCenteredInFrame(page, f, sanitize(left), f.top - h + 11, STYLE.headerSize, bold, ctx.white);
+  } else {
+    page.drawText(sanitize(left), { x: f.x + 12, y: f.top - h + 11, size: STYLE.headerSize, font: bold, color: ctx.white });
+  }
   if (right) {
     const t = sanitize(right).toUpperCase();
     const w = bold.widthOfTextAtSize(t, STYLE.headerSize);
@@ -563,7 +567,7 @@ export async function drawBackMatterPage(ctx, pageNum, book, qrBytes = null, qr2
   const f = frame(pageNum);
   const { regular } = ctx.fonts;
   const fm = mergeFrontMatter(book);
-  let y = headerBar(ctx, page, f, fm.backHeader || "THANKS FOR PLAYING", "") - 44;
+  let y = headerBar(ctx, page, f, fm.backHeader || "THANKS FOR PLAYING", "", { center: true }) - 44;
 
   const msg = fm.backMessage || "";
   if (msg) {
@@ -686,7 +690,7 @@ export async function exportBookPDF({ PDFLib, fontkit, fontBytes, book, items, q
   });
 
   // Answer Key (Divider + 4 grids/page)
-  drawSectionDivider(ctx, answerDividerPage, "Part II", "Answer Key", `Complete solutions for all ${items.length} puzzles.`);
+  drawSectionDivider(ctx, answerDividerPage, "", "Answer Key", `Complete solutions for all ${items.length} puzzles.`);
   let pNum = answerKeyStart;
   for (let i = 0; i < items.length; i += 4) {
     drawAnswerPage(ctx, pNum, items.slice(i, i + 4), { style: "black" });
@@ -707,7 +711,7 @@ export async function exportBookPDF({ PDFLib, fontkit, fontBytes, book, items, q
   );
 
   const glossaryDividerPage = pNum;
-  drawSectionDivider(ctx, glossaryDividerPage, "Part III", "A-Z Football Glossary", `${glossaryEntries.length} football terms defined in plain English.`);
+  drawSectionDivider(ctx, glossaryDividerPage, "", "A-Z Football Glossary", `${glossaryEntries.length} football terms defined in plain English.`);
   const glossaryStart = glossaryDividerPage + 1;
   const glossaryEnd = drawGlossaryPages(ctx, glossaryStart, glossaryEntries);
 
