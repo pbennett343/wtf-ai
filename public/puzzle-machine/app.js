@@ -13,6 +13,7 @@ const state = {
   frontSpreadIdx: 0,
   currentIdx: 0,
   qrBytes: null,
+  qr2Bytes: null,
   fontBytes: null,
 };
 
@@ -636,7 +637,38 @@ function renderFrontMatterModal() {
           </div>`;
       }).join("");
 
-  openModal(`Front Pages Manager (${pages.length} Pages)`, `
+  const backCardHtml = `
+    <div class="fm-group" style="border-color:#b42434;">
+      <div class="fm-card-head">
+        <h3>Last Page — Back CTA &amp; QR Codes</h3>
+      </div>
+      ${f("backHeader", "Header Bar", fm.backHeader)}
+      ${f("backMessage", "Message", fm.backMessage, true)}
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px;">
+        <div>
+          ${f("backQr1Label", "QR 1 Caption (if uploaded)", fm.backQr1Label)}
+          <div style="display:flex;gap:6px;align-items:center;">
+            <label class="btn btn-secondary btn-sm" style="margin:0;">
+              ${state.qrBytes ? "Replace QR 1" : "+ Upload QR 1"}
+              <input id="fileQr1Modal" type="file" accept="image/png,image/jpeg" hidden />
+            </label>
+            ${state.qrBytes ? `<button id="btnClearQr1" class="btn btn-danger btn-sm">Clear</button>` : ""}
+          </div>
+        </div>
+        <div>
+          ${f("backQr2Label", "QR 2 Caption (if uploaded)", fm.backQr2Label)}
+          <div style="display:flex;gap:6px;align-items:center;">
+            <label class="btn btn-secondary btn-sm" style="margin:0;">
+              ${state.qr2Bytes ? "Replace QR 2" : "+ Upload QR 2"}
+              <input id="fileQr2Modal" type="file" accept="image/png,image/jpeg" hidden />
+            </label>
+            ${state.qr2Bytes ? `<button id="btnClearQr2" class="btn btn-danger btn-sm">Clear</button>` : ""}
+          </div>
+        </div>
+      </div>
+    </div>`;
+
+  openModal(`Front & Back Pages Manager (${pages.length} Front Pages)`, `
     ${parityBanner}
     <div class="fm-toolbar">
       <button id="btnAddBlank" class="btn btn-secondary btn-sm">+ Add Blank Page</button>
@@ -644,9 +676,10 @@ function renderFrontMatterModal() {
       <button id="btnFmReset" class="btn btn-secondary btn-sm">Restore Default 3 Pages</button>
     </div>
     ${cardsHtml}
+    ${backCardHtml}
     <div class="fm-actions">
       <button id="btnFmPreviewPdf" class="btn btn-secondary" ${pages.length === 0 ? "disabled" : ""}>Download Front Pages Only</button>
-      <button id="btnFmSave" class="btn btn-primary">Save Front Pages</button>
+      <button id="btnFmSave" class="btn btn-primary">Save Pages</button>
     </div>
   `);
 
@@ -705,6 +738,41 @@ function renderFrontMatterModal() {
     };
   });
 
+  if ($("fileQr1Modal")) {
+    $("fileQr1Modal").onchange = async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      state.qrBytes = new Uint8Array(await file.arrayBuffer());
+      $("qrLabel").textContent = "QR 1 Loaded";
+      syncFromDom();
+      commitAndRerender();
+    };
+  }
+  if ($("btnClearQr1")) {
+    $("btnClearQr1").onclick = () => {
+      state.qrBytes = null;
+      $("qrLabel").textContent = "QR Image (Optional)";
+      syncFromDom();
+      commitAndRerender();
+    };
+  }
+  if ($("fileQr2Modal")) {
+    $("fileQr2Modal").onchange = async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      state.qr2Bytes = new Uint8Array(await file.arrayBuffer());
+      syncFromDom();
+      commitAndRerender();
+    };
+  }
+  if ($("btnClearQr2")) {
+    $("btnClearQr2").onclick = () => {
+      state.qr2Bytes = null;
+      syncFromDom();
+      commitAndRerender();
+    };
+  }
+
   $("btnFmSave").onclick = () => {
     syncFromDom();
     saveFrontMatter();
@@ -762,6 +830,7 @@ $("btnExportPdf").onclick = async () => {
       book: state.book,
       items,
       qrBytes: state.qrBytes,
+      qr2Bytes: state.qr2Bytes,
     });
     const blob = new Blob([res.bytes], { type: "application/pdf" });
     const url = URL.createObjectURL(blob);

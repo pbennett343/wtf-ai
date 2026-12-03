@@ -269,6 +269,11 @@ export const DEFAULT_FRONT_MATTER = {
   p5PartLabel: "Part I",
   p5Title: "50 Football Crosswords",
   p5Subtitle: "Clues on the left. Grid on the right.",
+
+  backHeader: "THANKS FOR PLAYING",
+  backMessage: "If you enjoyed these puzzles and 400 football terms, please leave an honest review on Amazon! Your feedback helps fellow football fans find the book.",
+  backQr1Label: "Scan to leave a review",
+  backQr2Label: "Scan for more puzzle books",
 };
 
 export const DEFAULT_FRONT_PAGES = [
@@ -552,38 +557,51 @@ export function drawGlossaryPages(ctx, startPageNum, glossaryEntries) {
   return pageNum;
 }
 
-/** Final Back Matter CTA Page (optional QR image bytes) */
-export async function drawBackMatterPage(ctx, pageNum, book, qrBytes = null) {
+/** Final Back Matter CTA Page (clean text + open space for optional 1-2 QR codes) */
+export async function drawBackMatterPage(ctx, pageNum, book, qrBytes = null, qr2Bytes = null) {
   const page = ctx.doc.addPage([PAGE_W, PAGE_H]);
   const f = frame(pageNum);
-  const { bold, regular } = ctx.fonts;
-  let y = headerBar(ctx, page, f, "THANK YOU FOR PLAYING", "BOOK 1") - 38;
+  const { regular } = ctx.fonts;
+  const fm = mergeFrontMatter(book);
+  let y = headerBar(ctx, page, f, fm.backHeader || "THANKS FOR PLAYING", "") - 44;
 
-  const heading = "Loved Testing Your Football IQ?";
-  drawCenteredInFrame(page, f, heading, y, 22, bold, ctx.black);
-  y -= 42;
-
-  const msg = "If you enjoyed these 50 large-print puzzles and 400 football terms, please leave an honest review on Amazon! Your feedback helps fellow football fans find the book and shapes Volume 2.";
-  for (const ln of wrap(msg, regular, 17, f.w - 30)) {
-    drawCenteredInFrame(page, f, ln, y, 17, regular, ctx.black);
-    y -= 25;
+  const msg = fm.backMessage || "";
+  if (msg) {
+    for (const ln of wrap(msg, regular, 17, f.w - 20)) {
+      drawCenteredInFrame(page, f, ln, y, 17, regular, ctx.black);
+      y -= 26;
+    }
   }
 
-  y -= 26;
-  const boxH = 260;
-  page.drawRectangle({ x: f.x + 24, y: y - boxH, width: f.w - 48, height: boxH, borderColor: ctx.black, borderWidth: 1.5 });
-  drawCenteredInFrame(page, f, "FREE BONUS PUZZLES & VOLUME 2 ALERTS", y - 34, 17, bold, ctx.black);
+  const qrs = [];
+  if (qrBytes && qrBytes.length > 8) qrs.push({ bytes: qrBytes, label: fm.backQr1Label || "" });
+  if (qr2Bytes && qr2Bytes.length > 8) qrs.push({ bytes: qr2Bytes, label: fm.backQr2Label || "" });
 
-  if (qrBytes && qrBytes.length > 8) {
-    const isPng = qrBytes[0] === 0x89 && qrBytes[1] === 0x50;
-    const img = isPng ? await ctx.doc.embedPng(qrBytes) : await ctx.doc.embedJpg(qrBytes);
+  if (qrs.length > 0) {
     const sz = 140;
-    page.drawImage(img, { x: f.x + (f.w - sz) / 2, y: y - 196, width: sz, height: sz });
-    drawCenteredInFrame(page, f, "Scan for bonus printable football puzzles", y - 228, 16, regular, ctx.black);
-  } else {
-    drawCenteredInFrame(page, f, "More Sports Terms Crossword Dictionaries", y - 105, 18, bold, ctx.black);
-    drawCenteredInFrame(page, f, "Coming Soon from " + sanitize(book.author || "Peyton Bennett"), y - 138, 16, regular, ctx.black);
-    drawCenteredInFrame(page, f, "Football  |  Baseball  |  Basketball  |  All-Sports", y - 180, 16, bold, ctx.black);
+    const imgY = y - 48 - sz;
+    const embedImg = async (bytes) => (bytes[0] === 0x89 && bytes[1] === 0x50)
+      ? await ctx.doc.embedPng(bytes)
+      : await ctx.doc.embedJpg(bytes);
+
+    if (qrs.length === 1) {
+      const img = await embedImg(qrs[0].bytes);
+      page.drawImage(img, { x: f.x + (f.w - sz) / 2, y: imgY, width: sz, height: sz });
+      if (qrs[0].label) {
+        drawCenteredInFrame(page, f, qrs[0].label, imgY - 26, 16, regular, ctx.black);
+      }
+    } else {
+      const colW = f.w / 2;
+      for (let i = 0; i < 2; i++) {
+        const img = await embedImg(qrs[i].bytes);
+        const cx = f.x + i * colW + (colW - sz) / 2;
+        page.drawImage(img, { x: cx, y: imgY, width: sz, height: sz });
+        if (qrs[i].label) {
+          const lw = regular.widthOfTextAtSize(sanitize(qrs[i].label), 16);
+          page.drawText(sanitize(qrs[i].label), { x: f.x + i * colW + (colW - lw) / 2, y: imgY - 26, size: 16, font: regular, color: ctx.black });
+        }
+      }
+    }
   }
 
   folio(ctx, page, pageNum);
@@ -647,7 +665,7 @@ export async function exportFrontMatterPDF({ PDFLib, fontkit, fontBytes, book })
  * items: [{ puzzle, layout }] (all puzzles in order)
  * Returns { bytes, pageCount, glossaryCount, answerKeyStart, glossaryStart }
  */
-export async function exportBookPDF({ PDFLib, fontkit, fontBytes, book, items, qrBytes = null }) {
+export async function exportBookPDF({ PDFLib, fontkit, fontBytes, book, items, qrBytes = null, qr2Bytes = null }) {
   const fm = mergeFrontMatter(book);
   const ctx = await createDoc({ PDFLib, fontkit, fontBytes, title: fm.p1Title || book.bookTitle });
 
@@ -694,7 +712,7 @@ export async function exportBookPDF({ PDFLib, fontkit, fontBytes, book, items, q
   const glossaryEnd = drawGlossaryPages(ctx, glossaryStart, glossaryEntries);
 
   const backPage = glossaryEnd + 1;
-  await drawBackMatterPage(ctx, backPage, book, qrBytes);
+  await drawBackMatterPage(ctx, backPage, book, qrBytes, qr2Bytes);
 
   const bytes = await ctx.doc.save();
   return {
