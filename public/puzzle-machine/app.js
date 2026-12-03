@@ -45,7 +45,7 @@ function loadApproved() {
 }
 
 function frontMatterKey() {
-  return "kdp_pm_front_" + (state.book?.bookTitle || "default");
+  return "kdp_pm_front_v3_" + (state.book?.bookTitle || "default");
 }
 
 function saveFrontMatter() {
@@ -116,7 +116,7 @@ function renderStatus() {
     warnCount += state.lints[p.id]?.warnings.length || 0;
   }
   const fm = mergeFrontMatter(state.book);
-  $("bookTitleBadge").textContent = `${fm.p1Title} (${puzzles.length} puzzles)`;
+  $("bookTitleBadge").textContent = `${String(fm.p1Title).replace(/\n/g, " ")} (${puzzles.length} puzzles)`;
 
   const lb = $("lintBadge");
   if (errCount > 0) {
@@ -212,13 +212,18 @@ function renderFrontPageHtml(slot, fm) {
   if (def.kind === "title") {
     return {
       cls: "book-page",
-      html: `<div class="fp-box fp-center">
-        ${fm.p1Badge ? `<div class="fp-badge">${esc(fm.p1Badge)}</div>` : ""}
-        <div class="fp-title">${esc(fm.p1Title)}</div>
-        <div class="fp-rule"></div>
-        <div class="fp-sub">${esc(fm.p1Subtitle)}</div>
-        ${(fm.p1BoxLine1 || fm.p1BoxLine2) ? `<div class="fp-feat"><strong>${esc(fm.p1BoxLine1)}</strong><div>${esc(fm.p1BoxLine2)}</div></div>` : ""}
-        ${fm.p1Author ? `<div class="fp-author">By ${esc(fm.p1Author.replace(/^by\s+/i, ""))}</div>` : ""}
+      html: `<div class="fp-box fp-center" style="justify-content:space-between;padding:24px 10px 8px;">
+        <div>
+          <div class="fp-title">${esc(fm.p1Title).replace(/\n/g, "<br/>")}</div>
+          <div class="fp-sub" style="margin:12px auto 0;max-width:100%;">${esc(fm.p1Subtitle).replace(/\n/g, "<br/>")}</div>
+        </div>
+        <div>
+          ${fm.p1ByLine ? `<div style="font-size:8.5px;">${esc(fm.p1ByLine)}</div>` : ""}
+          ${fm.p1Author ? `<div style="font-size:10px;font-weight:700;margin-bottom:10px;">${esc(fm.p1Author)}</div>` : ""}
+          <div style="font-size:6.5px;line-height:1.4;color:#222;">
+            ${[fm.p1CopyrightLine, fm.p1RightsLine, fm.p1IsbnLine].filter(Boolean).map(esc).join("<br/>")}
+          </div>
+        </div>
       </div>`,
     };
   }
@@ -226,7 +231,7 @@ function renderFrontPageHtml(slot, fm) {
     return {
       cls: "book-page",
       html: `<div class="fp-box" style="justify-content:center;gap:6px;font-size:8px;">
-        <div><strong>${esc(fm.p1Title)}</strong><br/>${esc(fm.p1Subtitle)}</div>
+        <div><strong>${esc(fm.p1Title).replace(/\n/g, " ")}</strong><br/>${esc(fm.p1Subtitle).replace(/\n/g, " ")}</div>
         <div><strong>${esc(fm.p2CopyrightLine)}</strong><br/>${esc(fm.p2RightsText)}</div>
         <div>${esc(fm.p2EditionText)}</div>
         <div>${esc(fm.p2DisclaimerText)}</div>
@@ -235,18 +240,16 @@ function renderFrontPageHtml(slot, fm) {
     };
   }
   if (def.kind === "howto") {
-    const bullets = String(fm.p3Sec2Bullets || "").split("\n").map((s) => s.trim()).filter(Boolean);
-    const secs = [
-      { head: fm.p3Sec1Head, body: fm.p3Sec1Body, bullets: !fm.p3Sec2Head && !fm.p3Sec2Body ? bullets : [] },
-      { head: fm.p3Sec2Head, body: fm.p3Sec2Body, bullets: (fm.p3Sec2Head || fm.p3Sec2Body) ? bullets : [] },
-      { head: fm.p3Sec3Head, body: fm.p3Sec3Body },
-      { head: fm.p3Sec4Head, body: fm.p3Sec4Body },
-    ].filter((s) => s.head || s.body || s.bullets?.length);
+    const bullets = String(fm.p3MultiBullets || "").split("\n").map((s) => s.trim()).filter(Boolean);
     return {
       cls: "book-page",
-      html: `<div class="fp-box" style="font-size:8px;gap:7px;">
-        <div class="clue-header-bar" style="margin-bottom:4px;"><span>${esc(fm.p3HeaderLeft)}</span><span>${esc(fm.p3HeaderRight)}</span></div>
-        ${secs.map((s) => `<div>${s.head ? `<strong>${esc(s.head)}</strong><br/>` : ""}${s.body ? richHtml(s.body) : ""}${(s.bullets || []).map((b) => `<div style="padding-left:8px;">- ${richHtml(b)}</div>`).join("")}</div>`).join("")}
+      html: `<div class="fp-box" style="font-size:8px;gap:8px;padding-top:6px;">
+        ${fm.p3Title ? `<div style="text-align:center;font-weight:900;font-size:12px;margin-bottom:2px;">${esc(fm.p3Title.toUpperCase())}</div>` : ""}
+        ${fm.p3Subhead ? `<div style="font-weight:800;font-size:8.5px;">${esc(fm.p3Subhead)}</div>` : ""}
+        <div><strong>${esc(fm.p3MultiHead)}</strong> ${richHtml(fm.p3MultiBody)}
+          ${bullets.map((b) => `<div style="padding-left:10px;margin-top:2px;">• ${richHtml(b)}</div>`).join("")}
+        </div>
+        <div><strong>${esc(fm.p3AnsHead)}</strong> ${richHtml(fm.p3AnsBody)}</div>
       </div><div class="page-folio">${num}</div>`,
     };
   }
@@ -280,7 +283,7 @@ function renderFrontPageHtml(slot, fm) {
       </div><div class="page-folio">${num}</div>`,
     };
   }
-  return { cls: "book-page fp-cover-stub", html: `<span>Blank Page<br/>(Page ${num})</span>` };
+  return { cls: "book-page", html: def.showFolio ? `<div class="page-folio">${num}</div>` : "" };
 }
 
 function renderCurrent() {
@@ -584,12 +587,13 @@ function renderFrontMatterModal() {
         const side = pn % 2 === 1 ? "Right / Odd" : "Left / Even";
         let fields = "";
         if (p.kind === "title") {
-          fields = f("p1Badge", "Top Badge", fm.p1Badge)
-            + f("p1Title", "Main Book Title", fm.p1Title)
-            + f("p1Subtitle", "Subtitle", fm.p1Subtitle)
-            + f("p1BoxLine1", "Feature Box Line 1", fm.p1BoxLine1)
-            + f("p1BoxLine2", "Feature Box Line 2", fm.p1BoxLine2)
-            + f("p1Author", "Author", fm.p1Author);
+          fields = f("p1Title", "Main Book Title (line break allowed)", fm.p1Title, true)
+            + f("p1Subtitle", "Subtitle (line break allowed)", fm.p1Subtitle, true)
+            + f("p1ByLine", "By Line", fm.p1ByLine)
+            + f("p1Author", "Author", fm.p1Author)
+            + f("p1CopyrightLine", "Copyright Line", fm.p1CopyrightLine)
+            + f("p1RightsLine", "Rights Line", fm.p1RightsLine)
+            + f("p1IsbnLine", "ISBN Line", fm.p1IsbnLine);
         } else if (p.kind === "copyright") {
           fields = f("p2CopyrightLine", "Copyright Line", fm.p2CopyrightLine)
             + f("p2RightsText", "Rights Notice", fm.p2RightsText, true)
@@ -597,17 +601,13 @@ function renderFrontMatterModal() {
             + f("p2DisclaimerText", "Disclaimer", fm.p2DisclaimerText, true)
             + f("p2PrintedInText", "Printed In Line", fm.p2PrintedInText);
         } else if (p.kind === "howto") {
-          fields = f("p3HeaderLeft", "Header Bar Left", fm.p3HeaderLeft)
-            + f("p3HeaderRight", "Header Bar Right", fm.p3HeaderRight)
-            + f("p3Sec1Head", "Section 1 Heading", fm.p3Sec1Head)
-            + f("p3Sec1Body", "Section 1 Body", fm.p3Sec1Body, true)
-            + f("p3Sec2Head", "Section 2 Heading", fm.p3Sec2Head)
-            + f("p3Sec2Body", "Section 2 Body", fm.p3Sec2Body, true)
-            + f("p3Sec2Bullets", "Section 2 Examples (one per line)", fm.p3Sec2Bullets, true)
-            + f("p3Sec3Head", "Section 3 Heading", fm.p3Sec3Head)
-            + f("p3Sec3Body", "Section 3 Body", fm.p3Sec3Body, true)
-            + f("p3Sec4Head", "Section 4 Heading", fm.p3Sec4Head)
-            + f("p3Sec4Body", "Section 4 Body", fm.p3Sec4Body, true);
+          fields = f("p3Title", "Top Centered Title", fm.p3Title)
+            + f("p3Subhead", "Subheading", fm.p3Subhead)
+            + f("p3MultiHead", "Bold Lead 1", fm.p3MultiHead)
+            + f("p3MultiBody", "Body 1", fm.p3MultiBody, true)
+            + f("p3MultiBullets", "Bullet Examples (one per line)", fm.p3MultiBullets, true)
+            + f("p3AnsHead", "Bold Lead 2", fm.p3AnsHead)
+            + f("p3AnsBody", "Body 2", fm.p3AnsBody, true);
         } else if (p.kind === "notes") {
           fields = f("p4OwnerHeading", "Ownership Heading", fm.p4OwnerHeading)
             + f("p4NotesHeading", "Notes Heading", fm.p4NotesHeading);
@@ -641,7 +641,7 @@ function renderFrontMatterModal() {
     <div class="fm-toolbar">
       <button id="btnAddBlank" class="btn btn-secondary btn-sm">+ Add Blank Page</button>
       <button id="btnAddCustom" class="btn btn-secondary btn-sm">+ Add Custom Text Page</button>
-      <button id="btnFmReset" class="btn btn-secondary btn-sm">Restore Default 5 Pages</button>
+      <button id="btnFmReset" class="btn btn-secondary btn-sm">Restore Default 3 Pages</button>
     </div>
     ${cardsHtml}
     <div class="fm-actions">
@@ -767,7 +767,7 @@ $("btnExportPdf").onclick = async () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    const titleSlug = (mergeFrontMatter(state.book).p1Title || "kdp_puzzle_book").toLowerCase().replace(/[^a-z0-9]+/g, "_");
+    const titleSlug = (String(mergeFrontMatter(state.book).p1Title).replace(/\n/g, " ") || "kdp_puzzle_book").toLowerCase().replace(/[^a-z0-9]+/g, "_");
     a.download = titleSlug + ".pdf";
     a.click();
     URL.revokeObjectURL(url);

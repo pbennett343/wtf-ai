@@ -241,12 +241,13 @@ function drawCenteredInFrame(page, f, text, y, size, font, color) {
 }
 
 export const DEFAULT_FRONT_MATTER = {
-  p1Badge: "LARGE PRINT EDITION",
-  p1Title: "Football Crossword Puzzle Dictionary",
-  p1Subtitle: "50 Large Print Crossword Puzzles for Adults & Seniors + A-Z Glossary of 400 Football Terms",
-  p1BoxLine1: "",
-  p1BoxLine2: "",
+  p1Title: "Football Crossword\nPuzzle Dictionary",
+  p1Subtitle: "50 Large Print Crossword Puzzles for Adults & Seniors\n+ A-Z Glossary of 400 Football Terms",
+  p1ByLine: "By",
   p1Author: "Peyton Bennett",
+  p1CopyrightLine: "Copyright (c) 2026 Peyton Bennett",
+  p1RightsLine: "All rights reserved.",
+  p1IsbnLine: "ISBN: 9798148276081",
 
   p2CopyrightLine: "Copyright (c) 2026 Peyton Bennett. All rights reserved.",
   p2RightsText: "No part of this book may be reproduced or transmitted in any form without written permission from the publisher, except for brief quotations.",
@@ -254,17 +255,13 @@ export const DEFAULT_FRONT_MATTER = {
   p2DisclaimerText: "Disclaimer: This book is an independent guide to American football terminology and is not affiliated with, sponsored by, or endorsed by any professional or collegiate football league or team.",
   p2PrintedInText: "Printed in the United States of America.",
 
-  p3HeaderLeft: "HOW TO PLAY",
-  p3HeaderRight: "",
-  p3Sec1Head: "Multi-Word Answers: (8,4)",
-  p3Sec1Body: "Grids have no spaces. Numbers at the end of a clue show the letters in each word:",
-  p3Sec2Head: "",
-  p3Sec2Body: "",
-  p3Sec2Bullets: "Late hit, for one (8,4) = PERSONAL FOUL (8 letters, 4 letters)\nTackle by the back of the pads (5-6) = HORSE-COLLAR (5 letters, 6 letters)",
-  p3Sec3Head: "Blank Lines",
-  p3Sec3Body: "A blank line (like Intentional ___) stands for the missing word. All blank lines are the same length.",
-  p3Sec4Head: "Answers & Glossary",
-  p3Sec4Body: "Each grid page shows its Answer Key page at the bottom right. All 400 terms are defined A-Z in the back.",
+  p3Title: "INTRO",
+  p3Subhead: "HOW TO PLAY",
+  p3MultiHead: "Multi-Word Answers:",
+  p3MultiBody: "Grids have no spaces. Numbers at the end of a clue show the letters in each word:",
+  p3MultiBullets: "Late hit, for one (8,4) = PERSONAL FOUL (8 letters, 4 letters)\nTackle by the back of the pads (5-6) = HORSE-COLLAR (5 letters, 6 letters)",
+  p3AnsHead: "Answers & Glossary:",
+  p3AnsBody: "Each grid page shows its Answer Key page at the bottom right. All 400 terms are defined A-Z in the back.",
 
   p4OwnerHeading: "THIS BOOK BELONGS TO:",
   p4NotesHeading: "NOTES",
@@ -276,10 +273,8 @@ export const DEFAULT_FRONT_MATTER = {
 
 export const DEFAULT_FRONT_PAGES = [
   { kind: "title" },
-  { kind: "copyright" },
+  { kind: "blank", showFolio: true },
   { kind: "howto" },
-  { kind: "notes" },
-  { kind: "divider" },
 ];
 
 export function getFrontPages(book) {
@@ -291,73 +286,73 @@ export function mergeFrontMatter(book) {
   const fm = book?.frontMatter || {};
   return {
     ...DEFAULT_FRONT_MATTER,
-    p1Title: book?.bookTitle || DEFAULT_FRONT_MATTER.p1Title,
-    p1Subtitle: book?.subtitle || DEFAULT_FRONT_MATTER.p1Subtitle,
-    p1Author: book?.author || DEFAULT_FRONT_MATTER.p1Author,
+    ...(book?.bookTitle && !fm.p1Title && book.bookTitle !== "Football Crossword Puzzle Dictionary" ? { p1Title: book.bookTitle } : {}),
+    ...(book?.author ? { p1Author: book.author } : {}),
     ...fm,
   };
 }
 
-/** Page 1 (Odd): Title Page */
+function wrapLinesWithBreaks(text, font, size, maxW) {
+  const out = [];
+  for (const seg of String(text || "").split("\n")) {
+    const lines = wrap(seg, font, size, maxW);
+    lines.forEach((l) => out.push(l));
+  }
+  return out;
+}
+
+/** Page 1 (Odd): Title + Author + Copyright/ISBN */
 export function drawTitlePage(ctx, pageNum, book) {
   const page = ctx.doc.addPage([PAGE_W, PAGE_H]);
   const f = frame(pageNum);
   const { bold, regular } = ctx.fonts;
   const fm = mergeFrontMatter(book);
 
-  // Top badge
-  const badge = sanitize(fm.p1Badge);
-  if (badge) {
-    const bw = bold.widthOfTextAtSize(badge, 16) + 32;
-    const bx = f.x + (f.w - bw) / 2;
-    page.drawRectangle({ x: bx, y: f.top - 96, width: bw, height: 32, color: ctx.black });
-    drawCenteredInFrame(page, f, badge, f.top - 86, 16, bold, ctx.white);
-  }
-
-  // Main title
-  const titleLines = wrap(String(fm.p1Title || "").toUpperCase(), bold, 34, f.w - 20);
-  let y = f.top - 190;
+  // Main title (centered upper-middle)
+  const titleLines = wrapLinesWithBreaks(String(fm.p1Title || "").toUpperCase(), bold, 32, f.w - 20);
+  let y = f.top - 140;
   for (const ln of titleLines) {
-    drawCenteredInFrame(page, f, ln, y, 34, bold, ctx.black);
+    drawCenteredInFrame(page, f, ln, y, 32, bold, ctx.black);
     y -= 44;
   }
 
-  // Rule
-  page.drawLine({ start: { x: f.x + 80, y: y - 10 }, end: { x: f.x + f.w - 80, y: y - 10 }, thickness: 2, color: ctx.black });
-  y -= 50;
-
   // Subtitle
-  const subLines = wrap(fm.p1Subtitle, regular, 19, f.w - 40);
+  y -= 24;
+  const subLines = wrapLinesWithBreaks(fm.p1Subtitle, regular, 18, f.w - 20);
   for (const ln of subLines) {
-    drawCenteredInFrame(page, f, ln, y, 19, regular, ctx.black);
+    drawCenteredInFrame(page, f, ln, y, 18, regular, ctx.black);
     y -= 28;
   }
 
-  // Feature box
-  if (fm.p1BoxLine1 || fm.p1BoxLine2) {
-    const boxY = f.bottom + 140;
-    page.drawRectangle({ x: f.x + 40, y: boxY, width: f.w - 80, height: 86, borderColor: ctx.black, borderWidth: 1.5 });
-    if (fm.p1BoxLine1) drawCenteredInFrame(page, f, fm.p1BoxLine1, boxY + 52, 16, bold, ctx.black);
-    if (fm.p1BoxLine2) drawCenteredInFrame(page, f, fm.p1BoxLine2, boxY + 24, 16, regular, ctx.black);
+  // Author block (lower-middle)
+  let ay = f.bottom + 185;
+  if (fm.p1ByLine) {
+    drawCenteredInFrame(page, f, fm.p1ByLine, ay, 16, regular, ctx.black);
+    ay -= 26;
+  }
+  if (fm.p1Author) {
+    drawCenteredInFrame(page, f, fm.p1Author, ay, 19, regular, ctx.black);
   }
 
-  // Author
-  if (fm.p1Author) {
-    const auth = /^by\s+/i.test(fm.p1Author.trim()) ? fm.p1Author.trim() : `By ${fm.p1Author.trim()}`;
-    drawCenteredInFrame(page, f, auth, f.bottom + 48, 20, bold, ctx.black);
+  // Bottom copyright + ISBN
+  const meta = [fm.p1CopyrightLine, fm.p1RightsLine, fm.p1IsbnLine].filter(Boolean);
+  let my = f.bottom + 72;
+  for (const m of meta) {
+    drawCenteredInFrame(page, f, m, my, 12, regular, ctx.black);
+    my -= 20;
   }
   return page;
 }
 
-/** Page 2 (Even): Copyright Page */
+/** Optional standalone Copyright Page */
 export function drawCopyrightPage(ctx, pageNum, book) {
   const page = ctx.doc.addPage([PAGE_W, PAGE_H]);
   const f = frame(pageNum);
   const { bold, regular } = ctx.fonts;
   const fm = mergeFrontMatter(book);
   const lines = [
-    { text: fm.p1Title, font: bold, size: 17 },
-    { text: fm.p1Subtitle, font: regular, size: 16 },
+    { text: String(fm.p1Title || "").replace(/\n/g, " "), font: bold, size: 17 },
+    { text: String(fm.p1Subtitle || "").replace(/\n/g, " "), font: regular, size: 16 },
     { text: "", font: regular, size: 16 },
     { text: fm.p2CopyrightLine, font: bold, size: 16 },
     { text: fm.p2RightsText, font: regular, size: 16 },
@@ -379,45 +374,65 @@ export function drawCopyrightPage(ctx, pageNum, book) {
   return page;
 }
 
-/** Page 3 (Odd): How to Play & Clue Key */
+function drawBoldLeadParagraph(ctx, page, f, lead, body, yTop, size = 16, lineH = 22) {
+  const { bold, regular } = ctx.fonts;
+  const prefix = lead ? sanitize(lead).trim() + " " : "";
+  const prefixW = prefix ? bold.widthOfTextAtSize(prefix, size) : 0;
+  const words = sanitize(body).split(/\s+/).filter(Boolean);
+  const firstMax = Math.max(80, f.w - prefixW);
+  let line1 = "", idx = 0;
+  while (idx < words.length) {
+    const t = line1 ? line1 + " " + words[idx] : words[idx];
+    if (regular.widthOfTextAtSize(t, size) <= firstMax) { line1 = t; idx++; }
+    else break;
+  }
+  const restText = words.slice(idx).join(" ");
+  const restLines = restText ? wrap(restText, regular, size, f.w) : [];
+  if (prefix) page.drawText(prefix, { x: f.x, y: yTop - size, size, font: bold, color: ctx.black });
+  if (line1) page.drawText(line1, { x: f.x + prefixW, y: yTop - size, size, font: regular, color: ctx.black });
+  restLines.forEach((ln, i) => {
+    page.drawText(ln, { x: f.x, y: yTop - size - (i + 1) * lineH, size, font: regular, color: ctx.black });
+  });
+  return yTop - (1 + restLines.length) * lineH;
+}
+
+/** Page 3 (Odd): INTRO / HOW TO PLAY */
 export function drawHowToPlayPage(ctx, pageNum, book) {
   const page = ctx.doc.addPage([PAGE_W, PAGE_H]);
   const f = frame(pageNum);
   const { bold, regular } = ctx.fonts;
   const fm = mergeFrontMatter(book);
-  let y = headerBar(ctx, page, f, fm.p3HeaderLeft, fm.p3HeaderRight) - 30;
+  let y = f.top - 16;
 
-  const bullets2 = String(fm.p3Sec2Bullets || "").split("\n").map((s) => s.trim()).filter(Boolean);
-  const sections = [
-    { head: fm.p3Sec1Head, body: fm.p3Sec1Body, bullets: !fm.p3Sec2Head && !fm.p3Sec2Body ? bullets2 : [] },
-    { head: fm.p3Sec2Head, body: fm.p3Sec2Body, bullets: (fm.p3Sec2Head || fm.p3Sec2Body) ? bullets2 : [] },
-    { head: fm.p3Sec3Head, body: fm.p3Sec3Body },
-    { head: fm.p3Sec4Head, body: fm.p3Sec4Body },
-  ].filter((s) => s.head || s.body || s.bullets?.length);
-
-  for (const sec of sections) {
-    if (sec.head) {
-      page.drawText(sanitize(sec.head), { x: f.x, y: y - 18, size: 18, font: bold, color: ctx.black });
-      y -= 28;
-    }
-    if (sec.body) {
-      for (const ln of wrap(sec.body, regular, 16, f.w)) {
-        drawRich(page, ln, { x: f.x, y: y - 16, size: 16, font: regular, color: ctx.black });
-        y -= 22;
-      }
-    }
-    if (sec.bullets?.length) {
-      y -= 4;
-      for (const b of sec.bullets) {
-        const bLines = wrap("- " + b, regular, 16, f.w - 18);
-        for (const ln of bLines) {
-          drawRich(page, ln, { x: f.x + 18, y: y - 16, size: 16, font: regular, color: ctx.black });
-          y -= 22;
-        }
-      }
-    }
-    y -= 16;
+  if (fm.p3Title) {
+    drawCenteredInFrame(page, f, String(fm.p3Title).toUpperCase(), y - 24, 24, bold, ctx.black);
+    y -= 54;
   }
+  if (fm.p3Subhead) {
+    page.drawText(sanitize(fm.p3Subhead), { x: f.x, y: y - 16, size: 16, font: bold, color: ctx.black });
+    y -= 34;
+  }
+
+  if (fm.p3MultiHead || fm.p3MultiBody) {
+    y = drawBoldLeadParagraph(ctx, page, f, fm.p3MultiHead, fm.p3MultiBody, y, 16, 22);
+    y -= 10;
+  }
+
+  const bullets = String(fm.p3MultiBullets || "").split("\n").map((s) => s.trim()).filter(Boolean);
+  for (const b of bullets) {
+    const bLines = wrap(b, regular, 16, f.w - 32);
+    bLines.forEach((ln, i) => {
+      if (i === 0) page.drawCircle({ x: f.x + 16, y: y - 11, size: 2.2, color: ctx.black });
+      drawRich(page, ln, { x: f.x + 30, y: y - 16, size: 16, font: regular, color: ctx.black });
+      y -= 22;
+    });
+  }
+
+  y -= 18;
+  if (fm.p3AnsHead || fm.p3AnsBody) {
+    y = drawBoldLeadParagraph(ctx, page, f, fm.p3AnsHead, fm.p3AnsBody, y, 16, 22);
+  }
+
   folio(ctx, page, pageNum);
   return page;
 }
@@ -610,7 +625,11 @@ function renderFrontPages(ctx, book) {
       case "divider":   drawSectionDivider(ctx, pageNum, fm.p5PartLabel, fm.p5Title, fm.p5Subtitle); break;
       case "custom":    drawCustomFrontPage(ctx, pageNum, def); break;
       case "blank":
-      default:          ctx.doc.addPage([PAGE_W, PAGE_H]); break;
+      default: {
+        const bp = ctx.doc.addPage([PAGE_W, PAGE_H]);
+        if (def.showFolio) folio(ctx, bp, pageNum);
+        break;
+      }
     }
   });
   return pages.length;
