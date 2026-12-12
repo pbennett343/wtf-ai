@@ -150,7 +150,7 @@ export default function Home() {
     const [scriptError, setScriptError] = useState('');
     const [showFullScript, setShowFullScript] = useState(false);
     const [scriptLength, setScriptLength] = useState<'short' | 'standard' | 'long'>('standard');
-    const [willyVoice, setWillyVoice] = useState('Algenib');
+    const [willyVoice, setWillyVoice] = useState('Charon');
     const [isTestingVoice, setIsTestingVoice] = useState(false);
     const [audioProgress, setAudioProgress] = useState('');
     const [narration, setNarration] = useState<{ captions: { text: string; start: number; end: number }[]; duration: number; timingSource: string } | null>(null);
@@ -2951,9 +2951,9 @@ export default function Home() {
                                                     className="w-full rounded-lg p-2 text-xs text-white focus:outline-none"
                                                     style={{ background: BRAND.navy, border: `1px solid ${BRAND.navyLight}40` }}
                                                 >
-                                                    <option value="Algenib">Voice A (gravelly)</option>
-                                                    <option value="Gacrux">Voice B (mature)</option>
-                                                    <option value="Charon">Voice C (classic)</option>
+                                                    <option value="Charon">Willy T (default)</option>
+                                                    <option value="Algenib">Alt A (gravelly)</option>
+                                                    <option value="Gacrux">Alt B (mature)</option>
                                                 </select>
                                                 <button
                                                     onClick={async () => {

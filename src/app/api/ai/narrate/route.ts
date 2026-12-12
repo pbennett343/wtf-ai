@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 // Willy T voice candidates (Gemini prebuilt voices). The style prompt below does most of the steering.
-const VOICES = ["Algenib", "Gacrux", "Charon"] as const;
+const VOICES = ["Charon", "Algenib", "Gacrux"] as const; // Charon = Willy T default (GM pick, Dec 12)
 
 const WILLY_STYLE =
     "Read this as Willy T: a deep, warm, raspy baritone voice of a big middle-aged Black man from Atlanta. " +
