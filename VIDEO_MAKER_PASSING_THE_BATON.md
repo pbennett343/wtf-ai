@@ -1,0 +1,60 @@
+# WTF Video Maker — Passing the Baton
+
+## 🎯 GOAL
+Turn a WTF stat (or a list of stats) into a finished, narrated, captioned **9:16 short-form video** inside WTF.AI. Pipeline: **Script → Voice → Animated Video → MP4**. Built to test formats fast, with daily posting as the end goal.
+
+## 🚨 STRICT PROTOCOL (PERMANENT INK — NEVER DELETE, ONLY ADD)
+1. **Repeat & clarify before acting.** Plain English first, explain the *why*, get the GM's OK before changing code. The GM (Peyton) is the social media expert. Ask for his opinion on anything creative.
+2. **Preserve credits.** No browser checks. No re-reading big files. Few, targeted tool calls.
+3. **Keep it simple.** Build the smallest version, post it, measure, then add. No extra formats or systems unless asked.
+4. **Preview branch only.** Lives in `wtf-ai`. Push ONLY to `preview`. Never `main`. No local Node / npm / dev servers.
+5. **Don't break existing WTF.AI features.** Add only.
+6. **Journal.** Add a dated entry at the bottom every session. Never edit or delete old entries.
+
+## ✅ LOCKED DECISIONS (Dec 12, 2026)
+| Item | Decision |
+|---|---|
+| Where it lives | Inside WTF.AI. A "Make Video" button under the Script Writer (Step 7) results. |
+| Hook (first 2s) | ALWAYS b-roll: zooms on real photos the GM uploads. Video b-roll later. |
+| Mascot | White clay character born from the WTF logo. Mostly b-roll, mascot cuts in now and then. Per-video setting: **Off / Occasional / Frequent**. Some videos have no mascot at all. |
+| Mascot talking | Pre-made talking clips + zoom cuts. **No lip-sync for now.** |
+| Logo walk-out | **Standalone teaser trailer**, not in every video. Mascot jumping back into the logo at the end of videos = later test. |
+| Voice | ~~The current WTF.AI narrator voice (`Charon`)~~ **UPDATED Dec 12 afternoon:** Willy T's voice = deep, warm, raspy baritone of a big middle-aged Black man from Atlanta (match the intro teaser). Steer Gemini TTS via voice choice + style prompt; A/B a few voices. |
+| Captions | **UPDATED Dec 12 afternoon (GM reference images):** ALL CAPS, heavy rounded sans (Montserrat ExtraBold/Black style), thin dark outline/shadow, 1–3 words at a time, centered around ~65% of frame height. **White = normal words. Yellow (~#FFD60A) = emphasis words** (key number/name/punch word), slightly larger. |
+| Length picker | Short (~30s) / **60–90s** (TikTok payouts need 60s+) / **5+ min** (TikTok incentive). Chosen at the start. |
+| 5+ min format | **Countdown** ("Top 10 craziest stats…"). Easier to fill, holds attention. |
+| Photos | As many as it takes. Start photo-heavy for simplicity, add more animated graphics over time. |
+| Photo → moment matching | **AI picks, GM can change.** |
+| Layouts | Full-screen b-roll / Split screen (b-roll top, mascot bottom) / Mascot at desk. Switch between them to keep attention. |
+| Starting graphics (3) | Big number counter, ranked bars/list, highlighted tweet/article quote. In WTF navy `#3b3b6d` / crimson `#b42434`. |
+| Volume goal | Daily videos eventually → one-click MP4 export matters. |
+| Credits rule | **No AI video generation per video.** Mascot clips are made ONCE (Google Flow) and reused forever. Each video = photo zooms + code-drawn graphics + captions (free to draw) + cheap Gemini text/voice calls. |
+
+## 🧭 STEPS
+1. **Mascot clips (GM, no code):** about 5 clips made in a video generator (2 talking at desk, 1 shocked "WTF", 1 pointing up for split screen). Save to `public/mascot/`. Not needed for the first draft (draft can run "Mascot: Off" or use a still image).
+2. **Script Writer update:** length picker + output short beats (line, layout, graphic type, key number, photo pick).
+3. **Voice + word timing:** keep the voice. Get word timings (reuse the Gemini timestamp pattern from Clip Maker). Long scripts are voiced in chunks and stitched.
+4. **Video preview in WTF.AI:** Remotion player. Photo zooms, 3 layouts, yellow-keyword captions, 3 graphics.
+5. **MP4 export:** one rendering route, chosen once the look is approved.
+6. **Post, measure, add:** more formats, graphics, SFX, logo ending, based on performance.
+
+## 🎬 STYLE REFERENCES
+- GM's reference videos: `~/Downloads/video1.mp4` – `video4.mp4` (stat graphic overlays + creator-style b-roll with zoom cuts + split screen). Videos 2 and 3 are creators. The GM likes their b-roll and wants the mascot speaking like them with similar zooms.
+- Mascot storyboard (12 frames): logo → mascot steps out → waves → walks into WTF Sports building → studio → sits at anchor desk. Saved in conversation `c6abdfcb-60d7-41ae-8e1a-b8651db6f65c` uploads.
+
+## 🎬 STYLE REFERENCES (added Dec 12, 2026 — afternoon)
+- **Mascot name: Willy T** (working name). He is the NARRATOR's voice but is **barely shown** on screen.
+- `video5` (61s, 9:16): faceless 3D map/globe explainer — map zooms, glowing highlights, labels, motion lines, dashed-circle icons (?, X), one real footage cut, small white captions. No presenter.
+- `video6` (30s, 16:9): faceless paper/collage documentary — yellow-highlighted date stamp ("April 15th 1912"), big number with icon ("1500"), newspaper clippings, corkboard with photos + red string + red circles.
+- Intro teaser (Willy born from logo → backstage → desk) is DONE. Frames in `public/mascot/frames/`.
+
+## ❓ OPEN ITEMS
+- MP4 render route (Vercel Sandbox vs Railway worker), decided at Step 5.
+- Mascot name.
+
+---
+
+## Journal Log
+*   **(December 12, 2026 — afternoon)** - Intro teaser finished by GM (Flow clips stitched). Mascot named Willy T. GM wants faceless, graphics-heavy videos (refs video5/video6) with Willy as narrator voice and rare on-screen cameos. No code yet.
+*   **(December 12, 2026)** - [Planning — no code yet] Researched Dec 2026 tools: Claude Code + Remotion (code-driven video, exact numbers/text, no AI garbling) and image-to-video generators (Veo / Kling / Runway) for character clips. Chose Remotion inside WTF.AI for assembly, with generators used only for one-time mascot clips. Cut over-engineering: 1 format, 3 graphics, no lip-sync, no logo intro per video, render route decided later. GM answered all creative questions (see Locked Decisions). Next: GM gives "go" → Step 2 (Script Writer length picker + beats) and a first draft with "Mascot: Off".
+*   **(December 12, 2026 — Step 2 + 3 built)** - Script Writer (`/api/ai/script-writer`) rewritten: length picker (`short` ~30s / `standard` 65–80s / `long` 5+ min Top-10 countdown), output is beats `{id, section, line, visual (photo_callout|big_number|clipping|counter_bars), photo (uploaded image index), callout, onScreen, keyNumber, emphasis[], willyAfter}` + `hookText`, `hookStyle`, `title`, `fullScript`. Willy T persona + packaging rules (open loop hook, 2–4 word hook text styles from the GM's thumbnail article) in the prompt. Old per-section AI video prompts (`visualSuggestion`) removed (replaced by beats). Narrator (`/api/ai/narrate`) now returns JSON `{pcmBase64, sampleRate, duration, captions[{text,start,end}], timingSource}` per ~90-word chunk; Willy T style prompt; voices A/B/C = Algenib / Gacrux / Charon; caption timings from a second Gemini call on the audio, with a word-length estimate fallback. Step 7 UI: length picker, photo uploads up to 20 (index badges), beats view with yellow emphasis, Test Voice (first 3 lines only), chunked Export Willy T Audio (stitched to one WAV in the browser, progress shown), Export Caption Timings JSON. NOT verified locally (no local builds); GM to test on Vercel preview. Open risks: caption timing accuracy from Gemini (check the JSON on first test); `long` scripts may be slow against the 60s function limit.

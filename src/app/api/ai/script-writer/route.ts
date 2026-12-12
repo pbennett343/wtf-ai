@@ -4,6 +4,43 @@ import { NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
+type LengthKey = "short" | "standard" | "long";
+
+const LENGTHS: Record<LengthKey, { label: string; seconds: string; words: string; beats: string; cameos: string; structure: string }> = {
+    short: {
+        label: "Short (~30s)",
+        seconds: "25-35 seconds",
+        words: "about 70-90 spoken words",
+        beats: "8-12 beats",
+        cameos: "0-1",
+        structure: `Hook (0-2s) -> Retention bridge -> The stat + context -> Payoff -> Loop/comment trigger.`,
+    },
+    standard: {
+        label: "Standard (60-90s, TikTok payouts)",
+        seconds: "65-80 seconds (MUST be over 60 seconds)",
+        words: "about 180-220 spoken words",
+        beats: "18-26 beats",
+        cameos: "1-2",
+        structure: `Hook (0-2s) -> Retention bridge (2-8s) -> Context & foundation -> Midpoint re-hook (~30s, a second surprising number) -> Escalation -> Climax & core payoff -> Loop/comment trigger that flows back into the opening line.`,
+    },
+    long: {
+        label: "Long (5+ min countdown)",
+        seconds: "5 to 6 minutes (MUST be over 5 minutes)",
+        words: "about 800-900 spoken words",
+        beats: "70-95 beats",
+        cameos: "3-5",
+        structure: `COUNTDOWN format ("Top 10 ..."). Hook (0-2s) teasing #1 without revealing it -> quick promise -> #10 down to #1, each item crazier than the last (ESCALATION / stair-stepping). Each item: name it, the number, why it's insane, a one-line Willy reaction. Re-hook every ~45s ("and it only gets crazier"). #1 is the payoff. End with a comment trigger.`,
+    },
+};
+
+const HOOK_STYLES = `
+- binary: a statement with no in-between ("NEVER HAPPENED", "ONLY ONE EVER")
+- reversal: contradict what fans believe ("HE'S NOT WASHED")
+- question: a rhetorical question ("HOW?", "WAIT, WHAT?")
+- hidden: hidden knowledge ("NOBODY NOTICED THIS")
+- identity: call out the fanbase ("BEARS FANS...")
+- freeze: freeze the exact moment + 1-2 words ("THIS PLAY")
+- escalation: stair-step tease ("#1 IS INSANE")`;
 
 export async function POST(req: Request) {
     const key = process.env.NEXT_PUBLIC_GEMINI_API_KEY || "";
@@ -12,157 +49,86 @@ export async function POST(req: Request) {
     try {
         const body = await req.json();
         const { statsList, images, additionalNotes } = body;
+        const length: LengthKey = (["short", "standard", "long"].includes(body.length) ? body.length : "standard") as LengthKey;
+        const L = LENGTHS[length];
+        const photoCount = Array.isArray(images) ? images.length : 0;
 
-        if (!statsList && (!images || images.length === 0)) {
+        if (!statsList && photoCount === 0) {
             return NextResponse.json({ error: "No stats or images provided" }, { status: 400 });
         }
 
         const ai = new GoogleGenAI({ apiKey: key });
 
-        const STORY_STRUCTURE = `
-## 2026 TikTok Short-Form Story Structure
+        const systemPrompt = `You are the head writer for WTF Stats, a viral sports media brand. You write faceless, graphics-heavy short-form videos (TikTok / Reels / Shorts, 9:16).
 
-You MUST follow this EXACT structure for the script. Every section must be present.
+## THE NARRATOR: WILLY T
+Every word is spoken by Willy T, the WTF Sports mascot: a deep, warm, raspy-voiced, laid-back middle-aged man from Atlanta. Confident, dry humor, a storyteller who can't believe these numbers either. Write the way he talks: short punchy sentences, conversational, the occasional light Southern turn of phrase. Never a caricature, never forced slang. He is the VOICE; on screen we mostly see photos and graphics, and only rarely cut to him.
 
-1. **The 3-Layer Hook Stack (0:00–0:03)**
-   - Visual Trigger: Immediate pattern interrupt or striking imagery in frame one (no logos, dead air, or fade-ins).
-   - Verbal Trigger: Spoken in sentence one, packed with natural search keywords to optimize for TikTok SEO.
-   - Text Overlay: Bold, high-contrast headline inside the screen safe zone that poses a question or presents a counterintuitive claim.
+## WHAT A WTF STAT IS
+A historical anomaly or glitch-in-the-matrix sports fact: "first time since 19XX", "only player ever", "most/fewest in X years", bizarre coincidences. Facts must be accurate. Use ONLY the stats and facts provided. Never invent numbers.
 
-2. **The Retention Bridge (0:03–0:08)**
-   - Directly addresses the obvious surface answer, then introduces a curiosity gap ("The short answer is X, but the real reason is much deeper...").
-   - Signals to the viewer that staying past the 3-second mark guarantees an exclusive payoff.
+## LENGTH: ${L.label}
+- Target: ${L.seconds}, ${L.words}, ${L.beats}.
+- Structure: ${L.structure}
 
-3. **Context & Foundation (0:08–0:25)**
-   - Delivers rapid-fire backstory, origins, or baseline examples.
-   - Visual pacing shifts every 2 to 3 seconds with B-roll, on-screen callouts, or zooms to prevent watch-time decay.
+## BEATS
+Break the script into beats of 2-4 seconds each (roughly 5-12 spoken words). Each beat is one visual moment. Mix visuals so attention keeps resetting:
+- "photo_callout": zoom on one of the uploaded photos, with an optional callout (circle, arrow, x, question) on the key detail
+- "big_number": a huge number or date stamp with a yellow highlight ("1919", "0", "ONLY 1")
+- "clipping": a tweet / article / box-score card with a highlighter sweep over the key phrase
+- "counter_bars": an animated counter or ranked bars comparing numbers
+Willy T cameos are RARE: set "willyAfter": true on only ${L.cameos} beat(s), right after the most unbelievable number, for a 1-second deadpan reaction.
 
-4. **The Midpoint Re-Hook (0:25–0:35)**
-   - Re-engages the viewer at the classic 30-second drop-off window by introducing a paradox, a surprising stat, or a second question.
-   - Shatters common assumptions ("Here's the twist: it's not even required...").
+## PACKAGING (the first 2 seconds are the thumbnail)
+- The hook MUST open a loop the brain needs closed: tease the anomaly, hold back the payoff.
+- Beat 1 is always "photo_callout" on the strongest photo.
+- "hookText": 2-4 word on-screen text for the opening frame, ALL CAPS. Pick ONE style:${HOOK_STYLES}
+- "title": the post caption/title. Stack: specific proof (a real number/name) + open loop. No clickbait that the video doesn't pay off.
 
-5. **The Conflict & Escalation (0:35–1:05)**
-   - Builds the tension: outlines the strict rules, obstacles, or contrasting circumstances that make the situation unique.
-   - Establishes the real stakes that explain why the initial question mattered in the first place.
+## PHOTOS
+${photoCount > 0 ? `The user uploaded ${photoCount} image(s), numbered 0 to ${photoCount - 1} in the order received. For each "photo_callout" beat, pick the best matching image index in "photo". Reuse images when needed (different zoom/callout). Some images may be stat screenshots: use them as "clipping" beats with "photo" set to that index.` : `No photos were uploaded. Set "photo" to null; still choose the best visual type for each beat.`}
 
-6. **The Climax & Core Payoff (1:05–1:25)**
-   - Delivers the core revelation and payoff promised in the hook.
-   - Connects all preceding context into a single insight, framework, or takeaway.
+## CAPTIONS
+For each beat, list 1-2 "emphasis" words (exact words from the line) that should flash in YELLOW: the key number, name, or punch word. Everything else shows in white.
 
-7. **The Comment / Loop Trigger (Final 5–10s)**
-   - Replaces traditional sign-offs or calls to follow with an open-ended debate question that provokes comments and shares.
-   - Phrases the final line to transition naturally back into the opening frame for seamless replay looping.
-`;
-
-        const systemPrompt = `You are an elite short-form sports video scriptwriter for WTF Stats, a viral sports media brand. 
-
-${STORY_STRUCTURE}
-
-## YOUR TASK
-Given a collection of stats and/or images of stats, write a complete short-form video script (60-90 seconds) that:
-1. Finds the most compelling narrative angle from the provided stats
-2. Follows the EXACT 7-section structure above
-3. Writes a detailed AI video generation prompt for each section's visual — rich enough to copy-paste directly into Sora, Runway, Pika, or Kling
-4. Weaves the stats naturally into the narrative - don't just list them
-5. Creates a script that sounds conversational and authentic, NOT robotic or corporate
-6. Uses the stats to tell a STORY, not just present data
-
-## OUTPUT FORMAT
-Return a valid JSON object with this exact structure:
+## OUTPUT (JSON only)
 {
-  "title": "Short catchy title for the video",
-  "topic": "Brief 1-line description of the angle",
-  "estimatedDuration": "e.g. 75 seconds",
-  "sections": [
+  "title": "post title / caption",
+  "topic": "one-line angle",
+  "length": "${length}",
+  "estimatedSeconds": 70,
+  "hookText": "NEVER HAPPENED",
+  "hookStyle": "binary",
+  "beats": [
     {
       "id": 1,
-      "name": "The 3-Layer Hook Stack",
-      "timestamp": "0:00–0:03",
-      "script": "Exact words spoken by narrator",
-      "textOverlay": "Text shown on screen",
-      "visualSuggestion": "A detailed, copy-paste-ready AI video generation prompt for this section. Write it like a professional prompt engineer. Include: the exact subject and action, camera angle and movement (e.g. slow-motion close-up, aerial pull-back, whip pan), lighting and atmosphere (e.g. golden-hour stadium glow, dramatic rim lighting, foggy arena), specific visual details (crowd reactions, jersey colors, environmental elements), cinematic style references (e.g. hyperrealistic, broadcast television aesthetic, ESPN Films documentary style). Do NOT include aspect ratio, duration, or frame count. Make it vivid, specific, and immediately usable."
-    },
-    {
-      "id": 2,
-      "name": "The Retention Bridge",
-      "timestamp": "0:03–0:08",
-      "script": "...",
-      "textOverlay": "...",
-      "visualSuggestion": "..."
-    },
-    {
-      "id": 3,
-      "name": "Context & Foundation",
-      "timestamp": "0:08–0:25",
-      "script": "...",
-      "textOverlay": "",
-      "visualSuggestion": "..."
-    },
-    {
-      "id": 4,
-      "name": "The Midpoint Re-Hook",
-      "timestamp": "0:25–0:35",
-      "script": "...",
-      "textOverlay": "...",
-      "visualSuggestion": "..."
-    },
-    {
-      "id": 5,
-      "name": "The Conflict & Escalation",
-      "timestamp": "0:35–1:05",
-      "script": "...",
-      "textOverlay": "",
-      "visualSuggestion": "..."
-    },
-    {
-      "id": 6,
-      "name": "The Climax & Core Payoff",
-      "timestamp": "1:05–1:25",
-      "script": "...",
-      "textOverlay": "...",
-      "visualSuggestion": "..."
-    },
-    {
-      "id": 7,
-      "name": "The Comment / Loop Trigger",
-      "timestamp": "Final 5–10s",
-      "script": "...",
-      "textOverlay": "",
-      "visualSuggestion": "..."
+      "section": "Hook",
+      "line": "exact words Willy T says in this beat",
+      "visual": "photo_callout",
+      "photo": 0,
+      "callout": "circle",
+      "onScreen": "short overlay text or empty string",
+      "keyNumber": "1919 or empty string",
+      "emphasis": ["1919"],
+      "willyAfter": false
     }
   ],
-  "fullScript": "The complete script as one continuous block of text with no section markers, ready to read aloud or copy"
+  "fullScript": "all beat lines joined into one continuous read-aloud script"
 }
-
-Return ONLY the JSON object — no markdown fences, no explanation.`;
+"callout" is one of "circle", "arrow", "x", "question", or null. "photo" is an image index or null.`;
 
         const parts: any[] = [];
-
-        // Add text stats
         let userMessage = "";
-        if (statsList) {
-            userMessage += `## STATS PROVIDED:\n${statsList}\n\n`;
-        }
-        if (additionalNotes) {
-            userMessage += `## ADDITIONAL NOTES FROM USER:\n${additionalNotes}\n\n`;
-        }
-        userMessage += "Write the script now following the exact format.";
-
+        if (statsList) userMessage += `## STATS PROVIDED:\n${statsList}\n\n`;
+        if (additionalNotes) userMessage += `## NOTES FROM THE USER:\n${additionalNotes}\n\n`;
+        userMessage += `Write the ${L.label} video now.`;
         parts.push({ text: userMessage });
 
-        // Add images (base64)
-        if (images && images.length > 0) {
+        if (photoCount > 0) {
             for (const img of images) {
-                if (img.startsWith('data:')) {
+                if (typeof img === "string" && img.startsWith("data:")) {
                     const match = img.match(/^data:(.*?);base64,(.*)$/);
-                    if (match) {
-                        parts.push({
-                            inlineData: {
-                                mimeType: match[1],
-                                data: match[2],
-                            }
-                        });
-                    }
+                    if (match) parts.push({ inlineData: { mimeType: match[1], data: match[2] } });
                 }
             }
         }
@@ -172,8 +138,10 @@ Return ONLY the JSON object — no markdown fences, no explanation.`;
             contents: [{ role: "user", parts }],
             config: {
                 systemInstruction: systemPrompt,
-                temperature: 0.9,
-            },
+                temperature: 0.8,
+                responseMimeType: "application/json",
+                thinkingConfig: { thinkingBudget: length === "long" ? 0 : 512 },
+            } as any,
         });
 
         const raw = result.text || "";
@@ -181,11 +149,13 @@ Return ONLY the JSON object — no markdown fences, no explanation.`;
 
         try {
             const parsed = JSON.parse(cleaned);
+            if (!parsed.fullScript && Array.isArray(parsed.beats)) {
+                parsed.fullScript = parsed.beats.map((b: any) => b.line).filter(Boolean).join(" ");
+            }
             return NextResponse.json({ script: parsed });
         } catch {
-            return NextResponse.json({ script: null, rawText: raw });
+            return NextResponse.json({ error: "Script came back in the wrong format. Try again.", rawText: raw.slice(0, 300) }, { status: 500 });
         }
-
     } catch (err: any) {
         console.error("Script writer error:", err);
         return NextResponse.json({ error: err.message || "Script generation failed" }, { status: 500 });

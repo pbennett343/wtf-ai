@@ -58,6 +58,49 @@ const BRAND = {
     crimsonDark: "#8a1a25",
 };
 
+const VISUAL_LABELS: Record<string, string> = {
+    photo_callout: '📷 Photo zoom',
+    big_number: '🔢 Big number',
+    clipping: '📰 Clipping',
+    counter_bars: '📊 Counter/bars',
+};
+
+const slug = (s: any) => String(s || Date.now()).replace(/\s+/g, '_').replace(/[^\w-]/g, '').toLowerCase().slice(0, 40);
+
+const downloadBlob = (blob: Blob, name: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+};
+
+// Group beat lines into ~90-word chunks (~35s of audio) so each narration call stays small and fast.
+const buildChunks = (beats: any[]) => {
+    const chunks: string[] = [];
+    let cur: string[] = [];
+    let n = 0;
+    for (const b of beats) {
+        const line = String(b?.line || '').trim();
+        if (!line) continue;
+        const wc = line.split(/\s+/).length;
+        if (n + wc > 90 && cur.length) { chunks.push(cur.join(' ')); cur = []; n = 0; }
+        cur.push(line);
+        n += wc;
+    }
+    if (cur.length) chunks.push(cur.join(' '));
+    return chunks;
+};
+
+const scriptToText = (s: any) => {
+    const beats = (s?.beats || []).map((b: any) =>
+        `${b.id}. [${b.section || ''}] ${VISUAL_LABELS[b.visual] || b.visual || ''}${b.photo !== null && b.photo !== undefined ? ` · photo ${b.photo}` : ''}${b.callout ? ` · ${b.callout}` : ''}\n${b.line || ''}` +
+        `${b.onScreen ? `\nON SCREEN: ${b.onScreen}` : ''}${b.emphasis?.length ? `\nYELLOW: ${b.emphasis.join(', ')}` : ''}${b.willyAfter ? `\n[WILLY T CAMEO]` : ''}`
+    ).join('\n\n');
+    return `${s?.title || ''}\n${s?.topic || ''}\nLength: ~${s?.estimatedSeconds || '?'}s\nHOOK TEXT: ${s?.hookText || ''} (${s?.hookStyle || ''})\n\n${'='.repeat(50)}\n\n${beats}\n\n${'='.repeat(50)}\nFULL READ-ALOUD SCRIPT\n${'='.repeat(50)}\n\n${s?.fullScript || ''}`;
+};
+
 const MLB_TEAMS = [
     { abbr: "ari", name: "D-backs" },
     { abbr: "atl", name: "Braves" },
@@ -106,6 +149,48 @@ export default function Home() {
     const [scriptResult, setScriptResult] = useState<any>(null);
     const [scriptError, setScriptError] = useState('');
     const [showFullScript, setShowFullScript] = useState(false);
+    const [scriptLength, setScriptLength] = useState<'short' | 'standard' | 'long'>('standard');
+    const [willyVoice, setWillyVoice] = useState('Algenib');
+    const [isTestingVoice, setIsTestingVoice] = useState(false);
+    const [audioProgress, setAudioProgress] = useState('');
+    const [narration, setNarration] = useState<{ captions: { text: string; start: number; end: number }[]; duration: number; timingSource: string } | null>(null);
+
+    // Voice each chunk with Willy T, stitch the PCM into one WAV in the browser, offset caption times.
+    const narrateChunks = async (texts: string[], withTimings: boolean, onProgress?: (i: number, n: number) => void) => {
+        const pcmParts: Uint8Array[] = [];
+        const captions: { text: string; start: number; end: number }[] = [];
+        const sources: string[] = [];
+        let offset = 0;
+        for (let k = 0; k < texts.length; k++) {
+            onProgress?.(k + 1, texts.length);
+            const res = await fetch('/api/ai/narrate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text: texts[k], voice: willyVoice, withTimings }),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.pcmBase64) throw new Error(data.error || 'Narration failed');
+            const bin = atob(data.pcmBase64);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            pcmParts.push(bytes);
+            (data.captions || []).forEach((c: any) => captions.push({ text: c.text, start: +(c.start + offset).toFixed(2), end: +(c.end + offset).toFixed(2) }));
+            if (data.timingSource && sources.indexOf(data.timingSource) === -1) sources.push(data.timingSource);
+            offset += Number(data.duration) || 0;
+        }
+        const total = pcmParts.reduce((n, p) => n + p.length, 0);
+        const buf = new ArrayBuffer(44 + total);
+        const v = new DataView(buf);
+        const w = (o: number, s: string) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+        w(0, 'RIFF'); v.setUint32(4, 36 + total, true); w(8, 'WAVE'); w(12, 'fmt ');
+        v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+        v.setUint32(24, 24000, true); v.setUint32(28, 48000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+        w(36, 'data'); v.setUint32(40, total, true);
+        const out = new Uint8Array(buf);
+        let pos = 44;
+        pcmParts.forEach((p) => { out.set(p, pos); pos += p.length; });
+        return { blob: new Blob([buf], { type: 'audio/wav' }), captions, duration: offset, timingSource: sources.join('+') };
+    };
 
     // Matchup Overlay State
     const [showMatchupOverlay, setShowMatchupOverlay] = useState(false);
@@ -2650,12 +2735,12 @@ export default function Home() {
                                 <h2 className="text-lg font-bold flex items-center gap-2">
                                     <FileText style={{ color: BRAND.crimson }} /> WTF Script Writer
                                 </h2>
-                                <p className="text-xs" style={{ color: BRAND.navyLight }}>Upload up to 10 stat images and/or paste your stats. AI will write a short-form video script using the 2026 TikTok story structure.</p>
+                                <p className="text-xs" style={{ color: BRAND.navyLight }}>Paste your stat(s) and upload photos / stat screenshots. Pick a length. AI writes a beat-by-beat script for Willy T to narrate, picks which photo goes where, and writes the hook.</p>
 
                                 {/* Image Upload */}
                                 <div className="space-y-2">
                                     <div className="flex items-center justify-between">
-                                        <label className="text-[10px] uppercase font-bold text-white/40 tracking-wider">Stat Images ({scriptImages.length}/10)</label>
+                                        <label className="text-[10px] uppercase font-bold text-white/40 tracking-wider">Photos & Stat Screenshots ({scriptImages.length}/20)</label>
                                         {scriptImages.length > 0 && (
                                             <button onClick={() => setScriptImages([])} className="text-[10px] hover:text-white transition-colors" style={{ color: BRAND.navyLight }}>Clear all</button>
                                         )}
@@ -2664,7 +2749,8 @@ export default function Home() {
                                         <div className="grid grid-cols-5 gap-1">
                                             {scriptImages.map((img, i) => (
                                                 <div key={i} className="relative group">
-                                                    <img src={img} alt={`Stat ${i+1}`} className="w-full h-12 object-cover rounded" />
+                                                    <img src={img} alt={`Photo ${i}`} className="w-full h-12 object-cover rounded" />
+                                                    <span className="absolute bottom-0 left-0 bg-black/70 text-white text-[9px] font-bold px-1 rounded-tr">{i}</span>
                                                     <button
                                                         onClick={() => setScriptImages(prev => prev.filter((_, idx) => idx !== i))}
                                                         className="absolute top-0 right-0 bg-black/70 text-white text-[10px] w-4 h-4 flex items-center justify-center rounded-bl opacity-0 group-hover:opacity-100 transition-opacity"
@@ -2673,16 +2759,16 @@ export default function Home() {
                                             ))}
                                         </div>
                                     )}
-                                    {scriptImages.length < 10 && (
+                                    {scriptImages.length < 20 && (
                                         <label className="flex items-center gap-3 p-3 rounded-lg border border-dashed cursor-pointer transition-all hover:border-[#b42434]" style={{ borderColor: BRAND.navyLight + '60' }}>
                                             <Upload size={16} style={{ color: BRAND.crimson }} className="flex-shrink-0" />
                                             <div>
-                                                <p className="text-xs font-bold text-white">Upload stat screenshots</p>
-                                                <p className="text-[10px]" style={{ color: BRAND.navyLight }}>JPG, PNG — up to 10 images</p>
+                                                <p className="text-xs font-bold text-white">Upload photos / stat screenshots</p>
+                                                <p className="text-[10px]" style={{ color: BRAND.navyLight }}>JPG, PNG — up to 20. AI picks which photo goes where.</p>
                                             </div>
                                             <input type="file" className="hidden" accept="image/*" multiple onChange={async (e) => {
                                                 const files = Array.from(e.target.files || []);
-                                                const remaining = 10 - scriptImages.length;
+                                                const remaining = 20 - scriptImages.length;
                                                 for (const file of files.slice(0, remaining)) {
                                                     const compressed = await new Promise<string>((resolve) => {
                                                         const img = new window.Image();
@@ -2735,10 +2821,33 @@ export default function Home() {
                                     />
                                 </div>
 
+                                {/* Video Length */}
+                                <div className="space-y-1">
+                                    <label className="text-[10px] uppercase font-bold text-white/40 tracking-wider">Video Length</label>
+                                    <div className="grid grid-cols-3 gap-2">
+                                        {([
+                                            { k: 'short', t: '~30s', s: 'Reels / Shorts' },
+                                            { k: 'standard', t: '60-90s', s: 'TikTok payouts' },
+                                            { k: 'long', t: '5+ min', s: 'Top 10 countdown' },
+                                        ] as const).map((o) => (
+                                            <button
+                                                key={o.k}
+                                                onClick={() => setScriptLength(o.k)}
+                                                className="rounded-lg p-2 text-center transition-all"
+                                                style={{ background: scriptLength === o.k ? BRAND.crimson : BRAND.navyDark, border: `1px solid ${scriptLength === o.k ? BRAND.crimson : BRAND.navyLight + '40'}` }}
+                                            >
+                                                <div className="text-xs font-black text-white">{o.t}</div>
+                                                <div className="text-[9px] text-white/60">{o.s}</div>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+
                                 {/* Generate Button */}
                                 <button
                                     onClick={async () => {
                                         if (!scriptStatsList && scriptImages.length === 0) return;
+                                        setNarration(null);
                                         setIsGeneratingScript(true);
                                         setScriptError('');
                                         setScriptResult(null);
@@ -2751,6 +2860,7 @@ export default function Home() {
                                                     statsList: scriptStatsList,
                                                     images: scriptImages,
                                                     additionalNotes: scriptNotes,
+                                                    length: scriptLength,
                                                 }),
                                             });
                                             const data = await res.json();
@@ -2778,30 +2888,37 @@ export default function Home() {
                                         <div className="rounded-xl p-4 space-y-1" style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.crimson}40` }}>
                                             <h3 className="font-black text-white text-base">{scriptResult.title}</h3>
                                             <p className="text-xs" style={{ color: BRAND.navyLight }}>{scriptResult.topic}</p>
-                                            <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded" style={{ background: BRAND.crimson + '30', color: BRAND.crimson }}>
-                                                ~{scriptResult.estimatedDuration}
-                                            </span>
+                                            <div className="flex flex-wrap gap-2 pt-1">
+                                                <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded" style={{ background: BRAND.crimson + '30', color: BRAND.crimson }}>
+                                                    ~{scriptResult.estimatedSeconds || '?'}s · {scriptResult.beats?.length || 0} beats
+                                                </span>
+                                                {scriptResult.hookText && (
+                                                    <span className="inline-block text-[10px] font-black px-2 py-0.5 rounded" style={{ background: '#FFD60A22', color: '#FFD60A' }}>
+                                                        HOOK: {scriptResult.hookText}{scriptResult.hookStyle ? ` (${scriptResult.hookStyle})` : ''}
+                                                    </span>
+                                                )}
+                                            </div>
                                         </div>
 
-                                        {/* Sections */}
-                                        <div className="space-y-3">
-                                            {scriptResult.sections?.map((sec: any) => (
-                                                <div key={sec.id} className="rounded-xl p-4 space-y-2" style={{ background: BRAND.navy, border: '1px solid rgba(255,255,255,0.07)' }}>
-                                                    <div className="flex items-center justify-between">
-                                                        <span className="text-[10px] font-black uppercase tracking-wider" style={{ color: BRAND.crimson }}>{sec.id}. {sec.name}</span>
-                                                        <span className="text-[10px] text-white/30 font-mono">{sec.timestamp}</span>
+                                        {/* Beats */}
+                                        <div className="space-y-2">
+                                            {scriptResult.beats?.map((b: any) => (
+                                                <div key={b.id} className="rounded-xl p-3 space-y-1" style={{ background: BRAND.navy, border: '1px solid rgba(255,255,255,0.07)' }}>
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <span className="text-[10px] font-black uppercase tracking-wider" style={{ color: BRAND.crimson }}>{b.id}. {b.section}</span>
+                                                        <span className="text-[10px] text-white/40 font-mono text-right">
+                                                            {VISUAL_LABELS[b.visual] || b.visual}{b.photo !== null && b.photo !== undefined ? ` · photo ${b.photo}` : ''}{b.callout ? ` · ${b.callout}` : ''}
+                                                        </span>
                                                     </div>
-                                                    <p className="text-sm text-white leading-relaxed">"{sec.script}"</p>
-                                                    {sec.textOverlay && (
-                                                        <div className="flex items-start gap-2 mt-1">
-                                                            <span className="text-[10px] font-bold text-white/30 uppercase shrink-0 mt-0.5">Text:</span>
-                                                            <span className="text-[11px] font-bold" style={{ color: BRAND.crimson }}>{sec.textOverlay}</span>
-                                                        </div>
-                                                    )}
-                                                    <div className="flex items-start gap-2 mt-1">
-                                                        <span className="text-[10px] font-bold text-white/30 uppercase shrink-0 mt-0.5">Visual:</span>
-                                                        <span className="text-[11px] text-white/60 italic">{sec.visualSuggestion}</span>
-                                                    </div>
+                                                    <p className="text-sm text-white leading-snug">
+                                                        {String(b.line || '').split(' ').map((w: string, i: number) => {
+                                                            const clean = w.replace(/[^\w'-]/g, '').toLowerCase();
+                                                            const hit = clean.length > 0 && (b.emphasis || []).some((e: string) => String(e).toLowerCase().split(/\s+/).map((x: string) => x.replace(/[^\w'-]/g, '')).includes(clean));
+                                                            return <span key={i} style={hit ? { color: '#FFD60A', fontWeight: 800 } : undefined}>{w} </span>;
+                                                        })}
+                                                    </p>
+                                                    {b.onScreen && <p className="text-[11px] font-bold" style={{ color: '#FFD60A' }}>ON SCREEN: {b.onScreen}</p>}
+                                                    {b.willyAfter && <p className="text-[10px] font-bold text-white/60">🎬 Willy T deadpan cameo after this beat</p>}
                                                 </div>
                                             ))}
                                         </div>
@@ -2809,31 +2926,14 @@ export default function Home() {
                                         {/* Export Actions — always visible */}
                                         <div className="grid grid-cols-2 gap-2">
                                             <button
-                                                onClick={() => {
-                                                    const fullText = scriptResult.sections
-                                                        .map((s: any) => `${s.id}. ${s.name} (${s.timestamp})\n\n${s.script}${s.textOverlay ? `\n\nTEXT OVERLAY: ${s.textOverlay}` : ''}${s.visualSuggestion ? `\n\nVISUAL: ${s.visualSuggestion}` : ''}`)
-                                                        .join('\n\n---\n\n') + `\n\n=== FULL READ-ALOUD SCRIPT ===\n\n${scriptResult.fullScript}`;
-                                                    navigator.clipboard.writeText(fullText);
-                                                }}
+                                                onClick={() => navigator.clipboard.writeText(scriptToText(scriptResult))}
                                                 className="py-2.5 rounded-xl text-xs font-black transition-all text-white"
                                                 style={{ background: BRAND.crimson }}
                                             >
                                                 COPY ALL
                                             </button>
                                             <button
-                                                onClick={() => {
-                                                    const content =
-                                                        `${scriptResult.title}\n${scriptResult.topic}\nEstimated Duration: ${scriptResult.estimatedDuration}\n\n${'='.repeat(60)}\n\n` +
-                                                        scriptResult.sections.map((s: any) =>
-                                                            `=== ${s.id}. ${s.name.toUpperCase()} (${s.timestamp}) ===\n\nSCRIPT:\n"${s.script}"${s.textOverlay ? `\n\nTEXT OVERLAY:\n${s.textOverlay}` : ''}${s.visualSuggestion ? `\n\nVISUAL:\n${s.visualSuggestion}` : ''}`
-                                                        ).join('\n\n' + '-'.repeat(60) + '\n\n') +
-                                                        `\n\n${'='.repeat(60)}\nFULL READ-ALOUD SCRIPT\n${'='.repeat(60)}\n\n${scriptResult.fullScript}`;
-                                                    const blob = new Blob([content], { type: 'text/plain' });
-                                                    const a = document.createElement('a');
-                                                    a.href = URL.createObjectURL(blob);
-                                                    a.download = `wtf_script_${scriptResult.title?.replace(/\s+/g,'_').toLowerCase() || Date.now()}.txt`;
-                                                    a.click();
-                                                }}
+                                                onClick={() => downloadBlob(new Blob([scriptToText(scriptResult)], { type: 'text/plain' }), `wtf_script_${slug(scriptResult.title)}.txt`)}
                                                 className="py-2.5 rounded-xl text-xs font-black transition-all"
                                                 style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40`, color: BRAND.navyLight }}
                                             >
@@ -2841,45 +2941,80 @@ export default function Home() {
                                             </button>
                                         </div>
 
-                                        {/* Audio Narration Export */}
+                                        {/* Willy T Voice */}
+                                        <div className="rounded-xl p-3 space-y-2" style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.crimson}40` }}>
+                                            <label className="text-[10px] uppercase font-bold text-white/40 tracking-wider">Willy T Voice</label>
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <select
+                                                    value={willyVoice}
+                                                    onChange={(e) => setWillyVoice(e.target.value)}
+                                                    className="w-full rounded-lg p-2 text-xs text-white focus:outline-none"
+                                                    style={{ background: BRAND.navy, border: `1px solid ${BRAND.navyLight}40` }}
+                                                >
+                                                    <option value="Algenib">Voice A (gravelly)</option>
+                                                    <option value="Gacrux">Voice B (mature)</option>
+                                                    <option value="Charon">Voice C (classic)</option>
+                                                </select>
+                                                <button
+                                                    onClick={async () => {
+                                                        const sample = (scriptResult.beats || []).slice(0, 3).map((b: any) => b.line).join(' ') || String(scriptResult.fullScript || '').split(/\s+/).slice(0, 30).join(' ');
+                                                        if (!sample) return;
+                                                        setIsTestingVoice(true);
+                                                        try {
+                                                            const r = await narrateChunks([sample], false);
+                                                            new Audio(URL.createObjectURL(r.blob)).play();
+                                                        } catch (e: any) {
+                                                            alert('Voice test failed: ' + (e.message || e));
+                                                        } finally {
+                                                            setIsTestingVoice(false);
+                                                        }
+                                                    }}
+                                                    disabled={isTestingVoice || isGeneratingAudio}
+                                                    className="rounded-lg text-xs font-black text-white flex items-center justify-center gap-1 disabled:opacity-50"
+                                                    style={{ background: BRAND.navy, border: `1px solid ${BRAND.navyLight}60` }}
+                                                >
+                                                    {isTestingVoice ? <><Loader2 className="animate-spin" size={12} /> TESTING...</> : <>▶ TEST VOICE</>}
+                                                </button>
+                                            </div>
+                                            <p className="text-[10px] text-white/40">Test plays the first few lines only (cheap). Pick a voice, then export.</p>
+                                        </div>
+
+                                        {/* Audio Narration Export (chunked, with caption timings) */}
                                         <button
                                             onClick={async () => {
-                                                if (!scriptResult?.fullScript) return;
+                                                const chunks = buildChunks(scriptResult.beats || []);
+                                                if (chunks.length === 0 && scriptResult.fullScript) chunks.push(String(scriptResult.fullScript));
+                                                if (chunks.length === 0) return;
                                                 setIsGeneratingAudio(true);
                                                 try {
-                                                    const res = await fetch('/api/ai/narrate', {
-                                                        method: 'POST',
-                                                        headers: { 'Content-Type': 'application/json' },
-                                                        body: JSON.stringify({
-                                                            fullScript: scriptResult.fullScript,
-                                                            title: scriptResult.title,
-                                                        }),
-                                                    });
-                                                    if (!res.ok) {
-                                                        const err = await res.json();
-                                                        throw new Error(err.error || 'Narration failed');
-                                                    }
-                                                    const blob = await res.blob();
-                                                    const url = URL.createObjectURL(blob);
-                                                    const a = document.createElement('a');
-                                                    a.href = url;
-                                                    a.download = `wtf_narration_${scriptResult.title?.replace(/\s+/g,'_').toLowerCase().slice(0,30) || Date.now()}.wav`;
-                                                    a.click();
-                                                    URL.revokeObjectURL(url);
+                                                    const r = await narrateChunks(chunks, true, (i, n) => setAudioProgress(`VOICING ${i}/${n}...`));
+                                                    setNarration({ captions: r.captions, duration: r.duration, timingSource: r.timingSource });
+                                                    downloadBlob(r.blob, `wtf_willy_${slug(scriptResult.title)}.wav`);
                                                 } catch (e: any) {
                                                     alert('Audio export failed: ' + (e.message || e));
                                                 } finally {
                                                     setIsGeneratingAudio(false);
+                                                    setAudioProgress('');
                                                 }
                                             }}
-                                            disabled={isGeneratingAudio}
+                                            disabled={isGeneratingAudio || isTestingVoice}
                                             className="w-full py-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 disabled:opacity-50"
                                             style={{ background: 'linear-gradient(135deg, #1a1a2e 0%, #2d2d54 100%)', border: `1px solid ${BRAND.crimson}60`, color: 'white' }}
                                         >
                                             {isGeneratingAudio
-                                                ? <><Loader2 className="animate-spin" size={14} /> GENERATING AUDIO...</>
-                                                : <>🎙️ EXPORT AUDIO (WAV)</>}
+                                                ? <><Loader2 className="animate-spin" size={14} /> {audioProgress || 'GENERATING AUDIO...'}</>
+                                                : <>🎙️ EXPORT WILLY T AUDIO (WAV)</>}
                                         </button>
+
+                                        {narration && (
+                                            <button
+                                                onClick={() => downloadBlob(new Blob([JSON.stringify({ title: scriptResult.title, voice: willyVoice, ...narration }, null, 2)], { type: 'application/json' }), `wtf_captions_${slug(scriptResult.title)}.json`)}
+                                                className="w-full py-2 rounded-xl text-[11px] font-bold transition-all"
+                                                style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}30`, color: BRAND.navyLight }}
+                                            >
+                                                EXPORT CAPTION TIMINGS ({narration.captions.length} chunks · {narration.duration.toFixed(1)}s · {narration.timingSource})
+                                            </button>
+                                        )}
 
                                         {/* Full Script Toggle */}
                                         <div className="space-y-2">
