@@ -2,6 +2,8 @@
 
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import html2canvas from "html2canvas";
+import dynamic from "next/dynamic";
+import { buildVideoProps } from "@/components/video/buildVideoProps";
 import ChartRenderer from "@/components/ChartRenderer";
 import {
     Type,
@@ -19,6 +21,8 @@ import {
     Search,
     FileText,
 } from "lucide-react";
+
+const VideoPreview = dynamic(() => import("@/components/video/VideoPreview"), { ssr: false });
 
 const proxyUrl = (url: string) => `/api/proxy-image?url=${encodeURIComponent(url)}`;
 
@@ -153,7 +157,10 @@ export default function Home() {
     const [willyVoice, setWillyVoice] = useState('Charon');
     const [isTestingVoice, setIsTestingVoice] = useState(false);
     const [audioProgress, setAudioProgress] = useState('');
-    const [narration, setNarration] = useState<{ captions: { text: string; start: number; end: number }[]; duration: number; timingSource: string } | null>(null);
+    const [narration, setNarration] = useState<{ captions: { text: string; start: number; end: number }[]; duration: number; timingSource: string; audioUrl?: string | null } | null>(null);
+    const [showVideo, setShowVideo] = useState(false);
+    const updateBeat = (id: number, patch: any) =>
+        setScriptResult((prev: any) => (prev ? { ...prev, beats: (prev.beats || []).map((x: any) => (x.id === id ? { ...x, ...patch } : x)) } : prev));
 
     // Voice each chunk with Willy T, stitch the PCM into one WAV in the browser, offset caption times.
     const narrateChunks = async (texts: string[], withTimings: boolean, onProgress?: (i: number, n: number) => void) => {
@@ -2918,7 +2925,29 @@ export default function Home() {
                                                         })}
                                                     </p>
                                                     {b.onScreen && <p className="text-[11px] font-bold" style={{ color: '#FFD60A' }}>ON SCREEN: {b.onScreen}</p>}
-                                                    {b.willyAfter && <p className="text-[10px] font-bold text-white/60">🎬 Willy T deadpan cameo after this beat</p>}
+                                                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                                                        <select
+                                                            value={b.visual || 'photo_callout'}
+                                                            onChange={(e) => updateBeat(b.id, { visual: e.target.value })}
+                                                            className="rounded px-1 py-0.5 text-[10px] text-white focus:outline-none"
+                                                            style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }}
+                                                        >
+                                                            {Object.keys(VISUAL_LABELS).map((k) => <option key={k} value={k}>{VISUAL_LABELS[k]}</option>)}
+                                                        </select>
+                                                        <select
+                                                            value={b.photo === null || b.photo === undefined ? '' : String(b.photo)}
+                                                            onChange={(e) => updateBeat(b.id, { photo: e.target.value === '' ? null : Number(e.target.value) })}
+                                                            className="rounded px-1 py-0.5 text-[10px] text-white focus:outline-none"
+                                                            style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }}
+                                                        >
+                                                            <option value="">No photo</option>
+                                                            {scriptImages.map((_, i) => <option key={i} value={String(i)}>Photo {i}</option>)}
+                                                        </select>
+                                                        <label className="flex items-center gap-1 text-[10px] font-bold text-white/70">
+                                                            <input type="checkbox" checked={!!b.willyAfter} onChange={(e) => updateBeat(b.id, { willyAfter: e.target.checked })} />
+                                                            🎬 Willy on screen
+                                                        </label>
+                                                    </div>
                                                 </div>
                                             ))}
                                         </div>
@@ -2988,7 +3017,7 @@ export default function Home() {
                                                 setIsGeneratingAudio(true);
                                                 try {
                                                     const r = await narrateChunks(chunks, true, (i, n) => setAudioProgress(`VOICING ${i}/${n}...`));
-                                                    setNarration({ captions: r.captions, duration: r.duration, timingSource: r.timingSource });
+                                                    setNarration({ captions: r.captions, duration: r.duration, timingSource: r.timingSource, audioUrl: URL.createObjectURL(r.blob) });
                                                     downloadBlob(r.blob, `wtf_willy_${slug(scriptResult.title)}.wav`);
                                                 } catch (e: any) {
                                                     alert('Audio export failed: ' + (e.message || e));
@@ -3016,6 +3045,31 @@ export default function Home() {
                                             </button>
                                         )}
 
+                                        {/* Make Video (voices the script first if needed) */}
+                                        <button
+                                            onClick={async () => {
+                                                if (narration?.audioUrl) { setShowVideo(true); return; }
+                                                const chunks = buildChunks(scriptResult.beats || []);
+                                                if (chunks.length === 0) return;
+                                                setIsGeneratingAudio(true);
+                                                try {
+                                                    const r = await narrateChunks(chunks, true, (i, n) => setAudioProgress(`VOICING ${i}/${n}...`));
+                                                    setNarration({ captions: r.captions, duration: r.duration, timingSource: r.timingSource, audioUrl: URL.createObjectURL(r.blob) });
+                                                    setShowVideo(true);
+                                                } catch (e: any) {
+                                                    alert('Make video failed: ' + (e.message || e));
+                                                } finally {
+                                                    setIsGeneratingAudio(false);
+                                                    setAudioProgress('');
+                                                }
+                                            }}
+                                            disabled={isGeneratingAudio || isTestingVoice || !(scriptResult.beats || []).length}
+                                            className="w-full py-3 rounded-xl text-sm font-black text-white transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                                            style={{ background: BRAND.crimson, boxShadow: `0 0 30px ${BRAND.crimson}40` }}
+                                        >
+                                            {isGeneratingAudio ? <><Loader2 className="animate-spin" size={14} /> {audioProgress || 'WORKING...'}</> : <>🎬 MAKE VIDEO</>}
+                                        </button>
+
                                         {/* Full Script Toggle */}
                                         <div className="space-y-2">
                                             <button
@@ -3041,6 +3095,23 @@ export default function Home() {
                     </div>
                 </div>
             </div>
+
+            {/* WILLY T VIDEO PREVIEW (modal) */}
+            {showVideo && narration?.audioUrl && scriptResult && (
+                <div className="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center p-4" onClick={() => setShowVideo(false)}>
+                    <div style={{ width: 'min(440px, calc(82vh * 9 / 16))' }} onClick={(e) => e.stopPropagation()}>
+                        <div className="flex justify-between items-center mb-2">
+                            <span className="text-xs font-black text-white tracking-wider">WILLY T VIDEO PREVIEW</span>
+                            <button onClick={() => setShowVideo(false)} className="text-white text-xs font-black px-3 py-1 rounded" style={{ background: BRAND.crimson }}>CLOSE</button>
+                        </div>
+                        {(() => {
+                            const v = buildVideoProps(scriptResult, narration, scriptImages);
+                            return <VideoPreview props={v.props} durationInFrames={v.durationInFrames} />;
+                        })()}
+                        <p className="text-[10px] text-white/50 mt-2 text-center">Change photos / graphics / Willy on each beat, then reopen. MP4 export is next. Screen-record to post a test for now.</p>
+                    </div>
+                </div>
+            )}
 
             {/* MAIN STAGE PREVIEW — fixed 50vh on mobile, flex-1 on desktop */}
             <div

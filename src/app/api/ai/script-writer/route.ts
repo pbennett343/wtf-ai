@@ -77,7 +77,7 @@ Break the script into beats of 2-4 seconds each (roughly 5-12 spoken words). Eac
 - "big_number": a huge number or date stamp with a yellow highlight ("1919", "0", "ONLY 1")
 - "clipping": a tweet / article / box-score card with a highlighter sweep over the key phrase
 - "counter_bars": an animated counter or ranked bars comparing numbers
-Willy T cameos are RARE: set "willyAfter": true on only ${L.cameos} beat(s), right after the most unbelievable number, for a 1-second deadpan reaction.
+Willy T on-screen moments are RARE: set "willyAfter": true on only ${L.cameos} beat(s). On those beats the video cuts to Willy T at his desk saying that line (best right after the most unbelievable number, e.g. "Yeah. You heard me."). Keep those lines short.
 
 ## PACKAGING (the first 2 seconds are the thumbnail)
 - The hook MUST open a loop the brain needs closed: tease the anomaly, hold back the payoff.
