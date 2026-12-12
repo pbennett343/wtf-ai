@@ -171,6 +171,13 @@ const BeatPunch: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     return <AbsoluteFill style={{ transform: `scale(${scale})` }}>{children}</AbsoluteFill>;
 };
 
+// No animation: the photo just sits there.
+const Still: React.FC<{ src: string | null }> = ({ src }) => (
+    <AbsoluteFill style={{ overflow: "hidden", background: "#000" }}>
+        {src ? <Img src={src} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <Backdrop src={null} />}
+    </AbsoluteFill>
+);
+
 // The ONLY text in the video: the exact script captions at their timing.
 const Captions: React.FC<{ captions: Caption[]; emphasis: Set<string> }> = ({ captions, emphasis }) => {
     const frame = useCurrentFrame();
@@ -213,13 +220,15 @@ export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, audioUrl, cap
                 const photo = b.photo !== null && b.photo !== undefined ? photos[b.photo] || null : null;
                 const bg = photo || photos[i % Math.max(1, photos.length)] || null;
                 let content: React.ReactNode;
+                const still = !b.willy && b.visual === "none";
                 if (b.willy) content = <Willy src={willyClip} dur={dur} />;
+                else if (still) content = <Still src={bg} />;
                 else if (b.visual === "clipping") content = <Clipping src={photo} bg={bg} />;
                 else if (b.visual === "impact" || b.visual === "big_number" || b.visual === "counter_bars") content = <Impact src={bg} callout={b.callout} />;
                 else content = <PhotoZoom src={bg} callout={b.callout} seed={i} dur={dur} />;
                 return (
                     <Sequence key={`${b.id}-${i}`} from={from} durationInFrames={dur}>
-                        <BeatPunch>{content}</BeatPunch>
+                        {still ? content : <BeatPunch>{content}</BeatPunch>}
                     </Sequence>
                 );
             })}

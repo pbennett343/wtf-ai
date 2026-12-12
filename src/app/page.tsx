@@ -66,6 +66,7 @@ const VISUAL_LABELS: Record<string, string> = {
     photo_callout: '📷 Photo zoom',
     impact: '💥 Impact zoom',
     clipping: '🖼️ Screenshot card',
+    none: '⏸ None (still)',
 };
 
 // Every video gets at least one Willy T on-screen beat (~60% through) if the script didn't pick one.
@@ -235,6 +236,15 @@ export default function Home() {
     const [showVideo, setShowVideo] = useState(false);
     const updateBeat = (id: number, patch: any) =>
         setScriptResult((prev: any) => (prev ? { ...prev, beats: (prev.beats || []).map((x: any) => (x.id === id ? { ...x, ...patch } : x)) } : prev));
+    // Editing a line changes the audio, so the voice-over is redone on the next Make Video / Export.
+    const editLine = (id: number, line: string) => {
+        setScriptResult((prev: any) => {
+            if (!prev) return prev;
+            const beats = (prev.beats || []).map((x: any) => (x.id === id ? { ...x, line } : x));
+            return { ...prev, beats, fullScript: beats.map((x: any) => String(x.line || '').trim()).filter(Boolean).join(' ') };
+        });
+        setNarration(null);
+    };
 
     // Voice each chunk with Willy T, stitch the PCM into one WAV in the browser, offset caption times.
     const narrateChunks = async (texts: string[], withTimings: boolean, onProgress?: (i: number, n: number) => void) => {
@@ -3001,13 +3011,24 @@ export default function Home() {
                                                             {VISUAL_LABELS[b.visual] || b.visual}{b.photo !== null && b.photo !== undefined ? ` · photo ${b.photo}` : ''}{b.callout ? ` · ${b.callout}` : ''}
                                                         </span>
                                                     </div>
-                                                    <p className="text-sm text-white leading-snug">
-                                                        {String(b.line || '').split(' ').map((w: string, i: number) => {
-                                                            const clean = w.replace(/[^\w'-]/g, '').toLowerCase();
-                                                            const hit = clean.length > 0 && (b.emphasis || []).some((e: string) => String(e).toLowerCase().split(/\s+/).map((x: string) => x.replace(/[^\w'-]/g, '')).includes(clean));
-                                                            return <span key={i} style={hit ? { color: '#FFD60A', fontWeight: 800 } : undefined}>{w} </span>;
-                                                        })}
-                                                    </p>
+                                                    <textarea
+                                                        value={b.line || ''}
+                                                        onChange={(e) => editLine(b.id, e.target.value)}
+                                                        rows={2}
+                                                        className="w-full rounded-lg p-2 text-sm text-white leading-snug focus:outline-none resize-y"
+                                                        style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }}
+                                                    />
+                                                    <div className="flex items-center gap-2">
+                                                        <span className="text-[10px] font-black shrink-0" style={{ color: '#FFD60A' }}>YELLOW:</span>
+                                                        <input
+                                                            key={`${b.id}-${(b.emphasis || []).join('|')}`}
+                                                            defaultValue={(b.emphasis || []).join(', ')}
+                                                            onBlur={(e) => updateBeat(b.id, { emphasis: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })}
+                                                            placeholder="words that flash yellow, comma separated"
+                                                            className="flex-1 rounded px-2 py-1 text-[11px] text-white focus:outline-none"
+                                                            style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }}
+                                                        />
+                                                    </div>
                                                     <div className="flex flex-wrap items-center gap-2 pt-1">
                                                         <select
                                                             value={b.visual || 'photo_callout'}
