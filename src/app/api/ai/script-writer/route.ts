@@ -12,7 +12,7 @@ const LENGTHS: Record<LengthKey, { label: string; seconds: string; words: string
         seconds: "25-35 seconds",
         words: "about 70-90 spoken words",
         beats: "8-12 beats",
-        cameos: "0-1",
+        cameos: "1",
         structure: `Hook (0-2s) -> Retention bridge -> The stat + context -> Payoff -> Loop/comment trigger.`,
     },
     standard: {
@@ -72,17 +72,17 @@ A historical anomaly or glitch-in-the-matrix sports fact: "first time since 19XX
 - Structure: ${L.structure}
 
 ## BEATS
-Break the script into beats of 2-4 seconds each (roughly 5-12 spoken words). Each beat is one visual moment. Mix visuals so attention keeps resetting:
-- "photo_callout": zoom on one of the uploaded photos, with an optional callout (circle, arrow, x, question) on the key detail
-- "big_number": a huge number or date stamp with a yellow highlight ("1919", "0", "ONLY 1")
-- "clipping": a tweet / article / box-score card with a highlighter sweep over the key phrase
-- "counter_bars": an animated counter or ranked bars comparing numbers
+Break the script into beats of 2-4 seconds each (roughly 5-12 spoken words). Each beat is one visual moment. Mix visuals so attention keeps resetting.
+STRICT RULE: the ONLY text that ever appears in the video is the exact spoken captions. Never plan on-screen text, titles, labels, numbers or graphics with words. Visual types:
+- "photo_callout": slow zoom on one of the uploaded photos, with an optional shape callout (circle, arrow, x) on the key detail
+- "impact": a hard slam-zoom + shake on a photo, for the biggest number / most unbelievable moment (the number is spoken and shows in the captions)
+- "clipping": one of the uploaded stat SCREENSHOTS shown as a tilted card (only if a screenshot was uploaded)
 Willy T on-screen moments are RARE: set "willyAfter": true on only ${L.cameos} beat(s). On those beats the video cuts to Willy T at his desk saying that line (best right after the most unbelievable number, e.g. "Yeah. You heard me."). Keep those lines short.
 
 ## PACKAGING (the first 2 seconds are the thumbnail)
 - The hook MUST open a loop the brain needs closed: tease the anomaly, hold back the payoff.
 - Beat 1 is always "photo_callout" on the strongest photo.
-- "hookText": 2-4 word on-screen text for the opening frame, ALL CAPS. Pick ONE style:${HOOK_STYLES}
+- "hookText": 2-4 word text for the post COVER image only (never shown inside the video), ALL CAPS. Pick ONE style:${HOOK_STYLES}
 - "title": the post caption/title. Stack: specific proof (a real number/name) + open loop. No clickbait that the video doesn't pay off.
 
 ## PHOTOS
@@ -107,15 +107,13 @@ For each beat, list 1-2 "emphasis" words (exact words from the line) that should
       "visual": "photo_callout",
       "photo": 0,
       "callout": "circle",
-      "onScreen": "short overlay text or empty string",
-      "keyNumber": "1919 or empty string",
       "emphasis": ["1919"],
       "willyAfter": false
     }
   ],
   "fullScript": "all beat lines joined into one continuous read-aloud script"
 }
-"callout" is one of "circle", "arrow", "x", "question", or null. "photo" is an image index or null.`;
+"callout" is one of "circle", "arrow", "x", or null. "photo" is an image index or null. "visual" is one of "photo_callout", "impact", "clipping".`;
 
         const parts: any[] = [];
         let userMessage = "";

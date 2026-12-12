@@ -1,15 +1,18 @@
 import React from "react";
 import { AbsoluteFill, Audio, Easing, Img, Sequence, Video, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 
+// RULE (GM, Dec 12 2026): NO text on screen except the exact script captions, at their timing.
+// Visuals are photos, shapes (circle / arrow / x), screenshots the GM uploads, and Willy T.
+
 // ───────────────────────── Types ─────────────────────────
 export type VideoBeat = {
     id: number;
     line: string;
-    visual: string; // photo_callout | big_number | clipping | counter_bars
+    visual: string; // photo_callout | impact | clipping (old: big_number / counter_bars → impact)
     photo: number | null;
     callout: string | null; // circle | arrow | x | question
-    onScreen: string;
-    keyNumber: string;
+    onScreen: string; // kept for data only — never rendered
+    keyNumber: string; // kept for data only — never rendered
     emphasis: string[];
     willy: boolean;
     start: number; // seconds
@@ -23,7 +26,7 @@ export type WtfVideoProps = {
     photos: string[];
     audioUrl: string | null;
     captions: Caption[];
-    hookText: string;
+    hookText: string; // kept for data only — never rendered
     willyClip: string;
 };
 
@@ -52,6 +55,7 @@ const Backdrop: React.FC<{ src: string | null; blur?: boolean }> = ({ src, blur 
         <AbsoluteFill style={{ background: `radial-gradient(circle at 50% 40%, ${NAVY} 0%, #14142b 75%)` }} />
     );
 
+// Shapes only — no letters or numbers.
 const Callout: React.FC<{ kind: string }> = ({ kind }) => {
     const frame = useCurrentFrame();
     const draw = interpolate(frame, [4, 16], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
@@ -59,11 +63,12 @@ const Callout: React.FC<{ kind: string }> = ({ kind }) => {
     const cx = 540, cy = 760, r = 230;
     const C = 2 * Math.PI * r;
     const svg = { position: "absolute" as const, inset: 0 };
-    if (kind === "circle") {
+    if (kind === "circle" || kind === "question") {
         return (
             <svg width={1080} height={1920} style={svg}>
                 <circle cx={cx} cy={cy} r={r} fill="none" stroke={RED} strokeWidth={16} strokeLinecap="round"
-                    strokeDasharray={`${C * draw} ${C}`} transform={`rotate(-90 ${cx} ${cy})`} />
+                    strokeDasharray={kind === "question" ? "40 26" : `${C * draw} ${C}`} opacity={kind === "question" ? Math.min(1, pop * 1.4) : 1}
+                    transform={`rotate(-90 ${cx} ${cy})`} />
             </svg>
         );
     }
@@ -89,17 +94,6 @@ const Callout: React.FC<{ kind: string }> = ({ kind }) => {
             </svg>
         );
     }
-    if (kind === "question") {
-        const s = interpolate(pop, [0, 1], [0.4, 1]);
-        return (
-            <svg width={1080} height={1920} style={svg}>
-                <g transform={`translate(${cx} ${cy}) scale(${s})`}>
-                    <circle r={170} fill="rgba(180,36,52,0.35)" stroke={RED} strokeWidth={12} strokeDasharray="34 22" />
-                    <text y={70} textAnchor="middle" fontFamily={FONT} fontWeight={900} fontSize={210} fill="#fff">?</text>
-                </g>
-            </svg>
-        );
-    }
     return null;
 };
 
@@ -120,38 +114,32 @@ const PhotoZoom: React.FC<{ src: string | null; callout: string | null; seed: nu
     );
 };
 
-const BigNumber: React.FC<{ text: string; sub: string; bg: string | null }> = ({ text, sub, bg }) => {
+// Impact zoom: hard slam-in + shake + flash, for the big-number moments (the number itself shows in the captions).
+const Impact: React.FC<{ src: string | null; callout: string | null }> = ({ src, callout }) => {
     const frame = useCurrentFrame();
-    const s = spring({ frame, fps: FPS, config: { damping: 9, mass: 0.6 } });
-    const scale = interpolate(s, [0, 1], [1.9, 1]);
-    const shake = frame < 10 ? Math.sin(frame * 2.2) * (10 - frame) * 1.2 : 0;
-    const size = text.length <= 4 ? 360 : text.length <= 8 ? 230 : 140;
+    const s = spring({ frame, fps: FPS, config: { damping: 9, mass: 0.5 } });
+    const scale = interpolate(s, [0, 1], [1.7, 1.25]) + frame * 0.002;
+    const shake = frame < 12 ? Math.sin(frame * 2.4) * (12 - frame) * 1.6 : 0;
+    const flash = interpolate(frame, [0, 4], [0.55, 0], clamp);
     return (
-        <AbsoluteFill>
-            <Backdrop src={bg} blur />
-            <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", flexDirection: "column", padding: "0 60px" }}>
-                <div style={{
-                    fontFamily: FONT, fontWeight: 900, fontSize: size, lineHeight: 1, color: YELLOW, letterSpacing: -6,
-                    textShadow: "0 12px 40px rgba(0,0,0,0.7)", textAlign: "center",
-                    transform: `translateX(${shake}px) rotate(-3deg) scale(${scale})`,
-                }}>
-                    {text.toUpperCase()}
-                </div>
-                {sub ? (
-                    <div style={{ marginTop: 50, fontFamily: FONT, fontWeight: 800, fontSize: 60, color: "#fff", textAlign: "center", textTransform: "uppercase", textShadow: SHADOW, opacity: interpolate(frame, [8, 16], [0, 1], clamp) }}>
-                        {sub}
-                    </div>
-                ) : null}
-            </AbsoluteFill>
+        <AbsoluteFill style={{ overflow: "hidden", background: "#000" }}>
+            {src ? (
+                <Img src={src} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `translate(${shake}px, ${-shake * 0.5}px) scale(${scale})` }} />
+            ) : (
+                <Backdrop src={null} />
+            )}
+            <AbsoluteFill style={{ background: "#fff", opacity: flash }} />
+            {callout ? <Callout kind={callout} /> : null}
         </AbsoluteFill>
     );
 };
 
-const Clipping: React.FC<{ src: string | null; text: string; bg: string | null }> = ({ src, text, bg }) => {
+// Screenshot card: the GM's uploaded stat screenshot on a tilted card. No added text.
+const Clipping: React.FC<{ src: string | null; bg: string | null }> = ({ src, bg }) => {
     const frame = useCurrentFrame();
     const s = spring({ frame, fps: FPS, config: { damping: 14 } });
     const y = interpolate(s, [0, 1], [420, 0]);
-    const sweep = interpolate(frame, [12, 26], [0, 1], { ...clamp, easing: Easing.out(Easing.quad) });
+    if (!src) return <PhotoZoom src={bg} callout={null} seed={1} dur={60} />;
     return (
         <AbsoluteFill>
             <Backdrop src={bg} blur />
@@ -159,53 +147,8 @@ const Clipping: React.FC<{ src: string | null; text: string; bg: string | null }
                 position: "absolute", left: 80, right: 80, top: 380, background: "#fff", borderRadius: 18, padding: 26,
                 boxShadow: "0 30px 90px rgba(0,0,0,0.65)", transform: `translateY(${y}px) rotate(-2.5deg)`,
             }}>
-                {src ? (
-                    <Img src={src} style={{ width: "100%", maxHeight: 820, objectFit: "contain", display: "block" }} />
-                ) : (
-                    <div style={{ fontFamily: "Georgia, 'Times New Roman', serif", fontSize: 86, fontWeight: 700, color: "#111", lineHeight: 1.05 }}>{text}</div>
-                )}
-                {src && text ? (
-                    <div style={{ position: "relative", marginTop: 22, display: "inline-block" }}>
-                        <div style={{ position: "absolute", left: -8, top: "12%", height: "80%", width: `calc(${sweep * 100}% + 16px)`, background: YELLOW, opacity: 0.9 }} />
-                        <span style={{ position: "relative", fontFamily: FONT, fontWeight: 900, fontSize: 54, color: "#111", textTransform: "uppercase" }}>{text}</span>
-                    </div>
-                ) : null}
+                <Img src={src} style={{ width: "100%", maxHeight: 820, objectFit: "contain", display: "block" }} />
             </div>
-        </AbsoluteFill>
-    );
-};
-
-export const parseNum = (raw: string) => {
-    const m = (raw || "").match(/-?[\d,]*\.?\d+/);
-    if (!m || m.index === undefined) return null;
-    const value = parseFloat(m[0].replace(/,/g, ""));
-    if (isNaN(value)) return null;
-    return { value, prefix: raw.slice(0, m.index), suffix: raw.slice(m.index + m[0].length), decimals: (m[0].split(".")[1] || "").length };
-};
-
-const Counter: React.FC<{ raw: string; label: string; bg: string | null; dur: number }> = ({ raw, label, bg, dur }) => {
-    const frame = useCurrentFrame();
-    const n = parseNum(raw);
-    if (!n) return null;
-    const isYear = n.decimals === 0 && n.value >= 1850 && n.value <= 2100 && !n.suffix.trim();
-    const from = isYear ? 2026 : 0; // years roll BACK from today, everything else counts up
-    const t = interpolate(frame, [0, Math.max(8, dur * 0.6)], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
-    const v = from + (n.value - from) * t;
-    const shown = n.decimals > 0 ? v.toFixed(n.decimals) : Math.round(v).toString();
-    const pretty = !isYear && Math.abs(n.value) >= 10000 ? Number(shown).toLocaleString("en-US") : shown;
-    const done = t >= 1;
-    const pop = done ? spring({ frame: frame - Math.round(dur * 0.6), fps: FPS, config: { damping: 8 } }) : 0;
-    return (
-        <AbsoluteFill>
-            <Backdrop src={bg} blur />
-            <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", flexDirection: "column" }}>
-                <div style={{ fontFamily: FONT, fontWeight: 900, fontSize: 260, color: done ? YELLOW : "#fff", letterSpacing: -6, textShadow: "0 12px 40px rgba(0,0,0,0.7)", transform: `scale(${1 + pop * 0.08})` }}>
-                    {n.prefix}{pretty}{n.suffix}
-                </div>
-                {label ? (
-                    <div style={{ marginTop: 30, fontFamily: FONT, fontWeight: 800, fontSize: 60, color: "#fff", textTransform: "uppercase", textAlign: "center", padding: "0 70px", textShadow: SHADOW }}>{label}</div>
-                ) : null}
-            </AbsoluteFill>
         </AbsoluteFill>
     );
 };
@@ -228,23 +171,7 @@ const BeatPunch: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     return <AbsoluteFill style={{ transform: `scale(${scale})` }}>{children}</AbsoluteFill>;
 };
 
-const TopText: React.FC<{ text: string; big?: boolean }> = ({ text, big }) => {
-    const frame = useCurrentFrame();
-    const s = spring({ frame: frame - 2, fps: FPS, config: { damping: 12, mass: 0.5 } });
-    const words = text.toUpperCase().split(/\s+/).filter(Boolean);
-    return (
-        <div style={{ position: "absolute", top: big ? 250 : 270, left: 0, right: 0, textAlign: "center", padding: "0 70px", transform: `scale(${interpolate(s, [0, 1], [0.6, 1])})`, opacity: Math.min(1, s * 1.4) }}>
-            {big ? (
-                words.map((w, i) => (
-                    <span key={i} style={{ display: "inline-block", margin: "0 14px", fontFamily: FONT, fontWeight: 900, fontSize: 118, lineHeight: 1.05, color: i === words.length - 1 ? YELLOW : "#fff", textShadow: SHADOW }}>{w}</span>
-                ))
-            ) : (
-                <span style={{ display: "inline-block", background: RED, color: "#fff", fontFamily: FONT, fontWeight: 900, fontSize: 54, padding: "10px 28px", borderRadius: 14, boxShadow: "0 10px 30px rgba(0,0,0,0.5)" }}>{text.toUpperCase()}</span>
-            )}
-        </div>
-    );
-};
-
+// The ONLY text in the video: the exact script captions at their timing.
 const Captions: React.FC<{ captions: Caption[]; emphasis: Set<string> }> = ({ captions, emphasis }) => {
     const frame = useCurrentFrame();
     const t = frame / FPS;
@@ -268,7 +195,7 @@ const Captions: React.FC<{ captions: Caption[]; emphasis: Set<string> }> = ({ ca
 };
 
 // ───────────────────────── Composition ─────────────────────────
-export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, audioUrl, captions, hookText, willyClip }) => {
+export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, audioUrl, captions, willyClip }) => {
     const { fps } = useVideoConfig();
     const emphasis = React.useMemo(() => {
         const set = new Set<string>();
@@ -284,22 +211,15 @@ export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, audioUrl, cap
                 const from = Math.round(b.start * fps);
                 const dur = Math.max(1, Math.round(b.end * fps) - from);
                 const photo = b.photo !== null && b.photo !== undefined ? photos[b.photo] || null : null;
-                const bg = photo || photos[0] || null;
-                const bigText = b.keyNumber || b.onScreen;
+                const bg = photo || photos[i % Math.max(1, photos.length)] || null;
                 let content: React.ReactNode;
                 if (b.willy) content = <Willy src={willyClip} dur={dur} />;
-                else if (b.visual === "big_number" && bigText) content = <BigNumber text={bigText} sub={b.keyNumber ? b.onScreen : ""} bg={bg} />;
-                else if (b.visual === "clipping") content = <Clipping src={photo} text={b.onScreen} bg={bg} />;
-                else if (b.visual === "counter_bars" && parseNum(b.keyNumber)) content = <Counter raw={b.keyNumber} label={b.onScreen} bg={bg} dur={dur} />;
-                else content = <PhotoZoom src={photo || bg} callout={b.callout} seed={i} dur={dur} />;
-
-                const showHook = i === 0 && !!hookText;
-                const showLabel = !showHook && !b.willy && b.visual === "photo_callout" && !!b.onScreen;
+                else if (b.visual === "clipping") content = <Clipping src={photo} bg={bg} />;
+                else if (b.visual === "impact" || b.visual === "big_number" || b.visual === "counter_bars") content = <Impact src={bg} callout={b.callout} />;
+                else content = <PhotoZoom src={bg} callout={b.callout} seed={i} dur={dur} />;
                 return (
                     <Sequence key={`${b.id}-${i}`} from={from} durationInFrames={dur}>
                         <BeatPunch>{content}</BeatPunch>
-                        {showHook ? <TopText text={hookText} big /> : null}
-                        {showLabel ? <TopText text={b.onScreen} /> : null}
                     </Sequence>
                 );
             })}

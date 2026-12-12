@@ -64,9 +64,16 @@ const BRAND = {
 
 const VISUAL_LABELS: Record<string, string> = {
     photo_callout: '📷 Photo zoom',
-    big_number: '🔢 Big number',
-    clipping: '📰 Clipping',
-    counter_bars: '📊 Counter/bars',
+    impact: '💥 Impact zoom',
+    clipping: '🖼️ Screenshot card',
+};
+
+// Every video gets at least one Willy T on-screen beat (~60% through) if the script didn't pick one.
+const ensureWilly = (s: any) => {
+    const beats = Array.isArray(s?.beats) ? s.beats : [];
+    if (beats.length < 3 || beats.some((b: any) => b.willyAfter)) return s;
+    const k = Math.min(beats.length - 1, Math.max(1, Math.round(beats.length * 0.6)));
+    return { ...s, beats: beats.map((b: any, i: number) => (i === k ? { ...b, willyAfter: true } : b)) };
 };
 
 const slug = (s: any) => String(s || Date.now()).replace(/\s+/g, '_').replace(/[^\w-]/g, '').toLowerCase().slice(0, 40);
@@ -2871,7 +2878,7 @@ export default function Home() {
                                                 }),
                                             });
                                             const data = await res.json();
-                                            if (data.script) setScriptResult(data.script);
+                                            if (data.script) setScriptResult(ensureWilly(data.script));
                                             else setScriptError(data.error || 'Script generation failed');
                                         } catch (e: any) {
                                             setScriptError(e.message || 'Network error');
@@ -2901,7 +2908,7 @@ export default function Home() {
                                                 </span>
                                                 {scriptResult.hookText && (
                                                     <span className="inline-block text-[10px] font-black px-2 py-0.5 rounded" style={{ background: '#FFD60A22', color: '#FFD60A' }}>
-                                                        HOOK: {scriptResult.hookText}{scriptResult.hookStyle ? ` (${scriptResult.hookStyle})` : ''}
+                                                        COVER TEXT (not in video): {scriptResult.hookText}{scriptResult.hookStyle ? ` (${scriptResult.hookStyle})` : ''}
                                                     </span>
                                                 )}
                                             </div>
@@ -2924,7 +2931,6 @@ export default function Home() {
                                                             return <span key={i} style={hit ? { color: '#FFD60A', fontWeight: 800 } : undefined}>{w} </span>;
                                                         })}
                                                     </p>
-                                                    {b.onScreen && <p className="text-[11px] font-bold" style={{ color: '#FFD60A' }}>ON SCREEN: {b.onScreen}</p>}
                                                     <div className="flex flex-wrap items-center gap-2 pt-1">
                                                         <select
                                                             value={b.visual || 'photo_callout'}
