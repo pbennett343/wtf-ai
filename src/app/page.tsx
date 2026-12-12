@@ -234,6 +234,7 @@ export default function Home() {
     const [audioProgress, setAudioProgress] = useState('');
     const [narration, setNarration] = useState<{ captions: { text: string; start: number; end: number }[]; duration: number; timingSource: string; audioUrl?: string | null; beatTimes?: { start: number; end: number }[] } | null>(null);
     const [showVideo, setShowVideo] = useState(false);
+    const [exportPct, setExportPct] = useState<number | null>(null);
     const updateBeat = (id: number, patch: any) =>
         setScriptResult((prev: any) => (prev ? { ...prev, beats: (prev.beats || []).map((x: any) => (x.id === id ? { ...x, ...patch } : x)) } : prev));
     // Editing a line changes the audio, so the voice-over is redone on the next Make Video / Export.
@@ -3199,7 +3200,7 @@ export default function Home() {
 
             {/* WILLY T VIDEO PREVIEW (modal) */}
             {showVideo && narration?.audioUrl && scriptResult && (
-                <div className="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center p-4" onClick={() => setShowVideo(false)}>
+                <div className="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center p-4" onClick={() => { if (exportPct === null) setShowVideo(false); }}>
                     <div style={{ width: 'min(440px, calc(82vh * 9 / 16))' }} onClick={(e) => e.stopPropagation()}>
                         <div className="flex justify-between items-center mb-2">
                             <span className="text-xs font-black text-white tracking-wider">WILLY T VIDEO PREVIEW</span>
@@ -3209,7 +3210,34 @@ export default function Home() {
                             const v = buildVideoProps(scriptResult, narration, scriptImages);
                             return <VideoPreview props={v.props} durationInFrames={v.durationInFrames} />;
                         })()}
-                        <p className="text-[10px] text-white/50 mt-2 text-center">Change photos / graphics / Willy on each beat, then reopen. MP4 export is next. Screen-record to post a test for now.</p>
+                        <button
+                            onClick={async () => {
+                                setExportPct(0);
+                                try {
+                                    const v = buildVideoProps(scriptResult, narration, scriptImages);
+                                    const { exportMp4 } = await import('@/components/video/exportMp4');
+                                    const r = await exportMp4(v.props, v.durationInFrames, (p) => setExportPct(Math.round(p * 100)));
+                                    const name = `wtf_${slug(scriptResult.title)}.${r.ext}`;
+                                    const nav: any = navigator;
+                                    const file = new File([r.blob], name, { type: r.blob.type });
+                                    let shared = false;
+                                    if (/iPhone|iPad|Android/i.test(navigator.userAgent) && nav.canShare && nav.canShare({ files: [file] })) {
+                                        try { await nav.share({ files: [file], title: name }); shared = true; } catch { shared = false; }
+                                    }
+                                    if (!shared) downloadBlob(r.blob, name);
+                                } catch (e: any) {
+                                    alert('MP4 export failed: ' + (e.message || e));
+                                } finally {
+                                    setExportPct(null);
+                                }
+                            }}
+                            disabled={exportPct !== null}
+                            className="w-full mt-3 py-3 rounded-xl text-sm font-black text-white flex items-center justify-center gap-2 disabled:opacity-80"
+                            style={{ background: BRAND.crimson, boxShadow: `0 0 30px ${BRAND.crimson}40` }}
+                        >
+                            {exportPct !== null ? <><Loader2 className="animate-spin" size={14} /> RECORDING {exportPct}%: KEEP THIS TAB OPEN</> : <>⬇️ EXPORT MP4</>}
+                        </button>
+                        <p className="text-[10px] text-white/50 mt-2 text-center">Change photos / animation / Willy on each beat, then reopen. Export records in real time (a 30s video takes ~30s).</p>
                     </div>
                 </div>
             )}
