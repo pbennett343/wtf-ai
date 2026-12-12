@@ -7,7 +7,7 @@ const TAIL = 0.6; // seconds of breathing room after the last word
 // proportionally into the caption word timeline.
 export function buildVideoProps(
     script: any,
-    narration: { captions: Caption[]; duration: number; audioUrl?: string | null },
+    narration: { captions: Caption[]; duration: number; audioUrl?: string | null; beatTimes?: { start: number; end: number }[] },
     photos: string[],
     willyClip = "/mascot/clips/willy_talking.mp4",
 ): { props: WtfVideoProps; durationInFrames: number } {
@@ -32,15 +32,18 @@ export function buildVideoProps(
         return wordTimes[idx];
     });
     if (starts.length) starts[0] = 0;
-    for (let i = 1; i < starts.length; i++) starts[i] = Math.max(starts[i], starts[i - 1] + 0.4);
+    // Precise path: per-beat narration gives exact measured beat times.
+    const exact = narration.beatTimes && narration.beatTimes.length === beats.length ? narration.beatTimes : null;
+    if (exact) exact.forEach((bt, i) => { starts[i] = bt.start; });
+    if (!exact) for (let i = 1; i < starts.length; i++) starts[i] = Math.max(starts[i], starts[i - 1] + 0.4);
 
-    const end = duration + TAIL;
+    const end = duration + (exact ? 0.3 : TAIL);
     const vBeats: VideoBeat[] = beats.map((b, i) => ({
         id: Number(b.id) || i + 1,
         line: String(b.line || ""),
         visual: String(b.visual || "photo_callout"),
         photo: b.photo === null || b.photo === undefined || b.photo === "" ? null : Number(b.photo),
-        callout: b.callout || null,
+        callout: null, // GM: no shapes unless we can point at a real detail
         onScreen: String(b.onScreen || ""),
         keyNumber: String(b.keyNumber || ""),
         emphasis: Array.isArray(b.emphasis) ? b.emphasis.map(String) : [],

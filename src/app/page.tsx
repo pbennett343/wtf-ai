@@ -87,29 +87,96 @@ const downloadBlob = (blob: Blob, name: string) => {
     setTimeout(() => URL.revokeObjectURL(url), 2000);
 };
 
-// Group beat lines into ~90-word chunks (~35s of audio) so each narration call stays small and fast.
-const buildChunks = (beats: any[]) => {
-    const chunks: string[] = [];
-    let cur: string[] = [];
-    let n = 0;
-    for (const b of beats) {
-        const line = String(b?.line || '').trim();
-        if (!line) continue;
-        const wc = line.split(/\s+/).length;
-        if (n + wc > 90 && cur.length) { chunks.push(cur.join(' ')); cur = []; n = 0; }
-        cur.push(line);
-        n += wc;
-    }
-    if (cur.length) chunks.push(cur.join(' '));
-    return chunks;
-};
-
 const scriptToText = (s: any) => {
     const beats = (s?.beats || []).map((b: any) =>
         `${b.id}. [${b.section || ''}] ${VISUAL_LABELS[b.visual] || b.visual || ''}${b.photo !== null && b.photo !== undefined ? ` · photo ${b.photo}` : ''}${b.callout ? ` · ${b.callout}` : ''}\n${b.line || ''}` +
         `${b.onScreen ? `\nON SCREEN: ${b.onScreen}` : ''}${b.emphasis?.length ? `\nYELLOW: ${b.emphasis.join(', ')}` : ''}${b.willyAfter ? `\n[WILLY T CAMEO]` : ''}`
     ).join('\n\n');
     return `${s?.title || ''}\n${s?.topic || ''}\nLength: ~${s?.estimatedSeconds || '?'}s\nHOOK TEXT: ${s?.hookText || ''} (${s?.hookStyle || ''})\n\n${'='.repeat(50)}\n\n${beats}\n\n${'='.repeat(50)}\nFULL READ-ALOUD SCRIPT\n${'='.repeat(50)}\n\n${s?.fullScript || ''}`;
+};
+
+// ───── Audio helpers (Willy T narration) ─────
+const SR = 24000; // Gemini TTS: 24kHz 16-bit mono PCM
+const TRIM_PAD = 0.04; // seconds kept before/after speech when trimming
+
+const fetchPcm = async (text: string, voice: string): Promise<Uint8Array> => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+        const res = await fetch('/api/ai/narrate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text, voice, withTimings: false }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.pcmBase64) {
+            const bin = atob(data.pcmBase64);
+            const bytes = new Uint8Array(bin.length - (bin.length % 2));
+            for (let i = 0; i < bytes.length; i++) bytes[i] = bin.charCodeAt(i);
+            return bytes;
+        }
+        if (attempt === 1) throw new Error(data.error || 'Narration failed');
+    }
+    throw new Error('Narration failed');
+};
+
+// Cut leading/trailing silence so each beat starts exactly when Willy starts talking.
+const trimPcm = (bytes: Uint8Array) => {
+    const s = new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 2));
+    const thr = 700;
+    let a = 0;
+    let b = s.length - 1;
+    while (a < s.length && Math.abs(s[a]) < thr) a++;
+    while (b > a && Math.abs(s[b]) < thr) b--;
+    if (a >= b) return bytes;
+    const pad = Math.round(SR * TRIM_PAD);
+    a = Math.max(0, a - pad);
+    b = Math.min(s.length - 1, b + pad);
+    return bytes.slice(a * 2, (b + 1) * 2);
+};
+
+const makeWav = (parts: Uint8Array[]) => {
+    const total = parts.reduce((n, p) => n + p.length, 0);
+    const buf = new ArrayBuffer(44 + total);
+    const v = new DataView(buf);
+    const w = (o: number, s: string) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    w(0, 'RIFF'); v.setUint32(4, 36 + total, true); w(8, 'WAVE'); w(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, SR, true); v.setUint32(28, SR * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    w(36, 'data'); v.setUint32(40, total, true);
+    const out = new Uint8Array(buf);
+    let pos = 44;
+    parts.forEach((p) => { out.set(p, pos); pos += p.length; });
+    return new Blob([buf], { type: 'audio/wav' });
+};
+
+// Rough spoken length of a word: vowel groups; digits read long ("1919" = nineteen nineteen).
+const syllables = (w: string) => {
+    const d = w.replace(/[^0-9]/g, '');
+    if (d.length) return Math.max(1, Math.round(d.length * 1.6));
+    const s = w.toLowerCase().replace(/[^a-z]/g, '');
+    if (!s) return 1;
+    const m = s.replace(/e$/, '').match(/[aeiouy]+/g);
+    return Math.max(1, m ? m.length : 1);
+};
+
+// Split one beat line into 1-3 word caption chunks and spread them across that beat's speech.
+const timeCaptions = (line: string, start: number, speech: number) => {
+    const words = line.split(/\s+/).filter(Boolean);
+    const chunks: string[][] = [];
+    let cur: string[] = [];
+    words.forEach((w) => {
+        cur.push(w);
+        if (cur.length === 3 || /[.,!?;:—]$/.test(w)) { chunks.push(cur); cur = []; }
+    });
+    if (cur.length) chunks.push(cur);
+    const weights = chunks.map((c) => c.reduce((n, w) => n + syllables(w), 0) + (/[.,!?;:—]$/.test(c[c.length - 1]) ? 0.8 : 0));
+    const total = weights.reduce((a, b) => a + b, 0) || 1;
+    let t = start;
+    return chunks.map((c, i) => {
+        const d = (weights[i] / total) * speech;
+        const cap = { text: c.join(' '), start: +t.toFixed(3), end: +(t + d).toFixed(3) };
+        t += d;
+        return cap;
+    });
 };
 
 const MLB_TEAMS = [
@@ -164,46 +231,56 @@ export default function Home() {
     const [willyVoice, setWillyVoice] = useState('Charon');
     const [isTestingVoice, setIsTestingVoice] = useState(false);
     const [audioProgress, setAudioProgress] = useState('');
-    const [narration, setNarration] = useState<{ captions: { text: string; start: number; end: number }[]; duration: number; timingSource: string; audioUrl?: string | null } | null>(null);
+    const [narration, setNarration] = useState<{ captions: { text: string; start: number; end: number }[]; duration: number; timingSource: string; audioUrl?: string | null; beatTimes?: { start: number; end: number }[] } | null>(null);
     const [showVideo, setShowVideo] = useState(false);
     const updateBeat = (id: number, patch: any) =>
         setScriptResult((prev: any) => (prev ? { ...prev, beats: (prev.beats || []).map((x: any) => (x.id === id ? { ...x, ...patch } : x)) } : prev));
 
     // Voice each chunk with Willy T, stitch the PCM into one WAV in the browser, offset caption times.
     const narrateChunks = async (texts: string[], withTimings: boolean, onProgress?: (i: number, n: number) => void) => {
-        const pcmParts: Uint8Array[] = [];
-        const captions: { text: string; start: number; end: number }[] = [];
-        const sources: string[] = [];
-        let offset = 0;
+        void withTimings;
+        const parts: Uint8Array[] = [];
         for (let k = 0; k < texts.length; k++) {
             onProgress?.(k + 1, texts.length);
-            const res = await fetch('/api/ai/narrate', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ text: texts[k], voice: willyVoice, withTimings }),
-            });
-            const data = await res.json();
-            if (!res.ok || !data.pcmBase64) throw new Error(data.error || 'Narration failed');
-            const bin = atob(data.pcmBase64);
-            const bytes = new Uint8Array(bin.length);
-            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-            pcmParts.push(bytes);
-            (data.captions || []).forEach((c: any) => captions.push({ text: c.text, start: +(c.start + offset).toFixed(2), end: +(c.end + offset).toFixed(2) }));
-            if (data.timingSource && sources.indexOf(data.timingSource) === -1) sources.push(data.timingSource);
-            offset += Number(data.duration) || 0;
+            parts.push(await fetchPcm(texts[k], willyVoice));
         }
-        const total = pcmParts.reduce((n, p) => n + p.length, 0);
-        const buf = new ArrayBuffer(44 + total);
-        const v = new DataView(buf);
-        const w = (o: number, s: string) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
-        w(0, 'RIFF'); v.setUint32(4, 36 + total, true); w(8, 'WAVE'); w(12, 'fmt ');
-        v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-        v.setUint32(24, 24000, true); v.setUint32(28, 48000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
-        w(36, 'data'); v.setUint32(40, total, true);
-        const out = new Uint8Array(buf);
-        let pos = 44;
-        pcmParts.forEach((p) => { out.set(p, pos); pos += p.length; });
-        return { blob: new Blob([buf], { type: 'audio/wav' }), captions, duration: offset, timingSource: sources.join('+') };
+        const total = parts.reduce((n, p) => n + p.length, 0);
+        return { blob: makeWav(parts), captions: [] as { text: string; start: number; end: number }[], duration: total / (SR * 2), timingSource: 'single' };
+    };
+
+    // PRECISE TIMING: voice every beat separately, trim its silence, and stitch.
+    // Beat start/end times are then exact (measured from the audio), and captions are
+    // timed inside each short beat by syllable weight. Captions = the exact script words.
+    const narrateBeats = async (beatsIn: any[], onProgress?: (i: number, n: number) => void) => {
+        const lines = (beatsIn || []).map((b: any) => String(b?.line || '').trim()).filter(Boolean);
+        if (lines.length === 0) throw new Error('No script lines to voice');
+        const pcm: Uint8Array[] = new Array(lines.length);
+        let next = 0;
+        let done = 0;
+        const worker = async () => {
+            while (next < lines.length) {
+                const k = next++;
+                pcm[k] = trimPcm(await fetchPcm(lines[k], willyVoice));
+                done++;
+                onProgress?.(done, lines.length);
+            }
+        };
+        await Promise.all([worker(), worker(), worker()]);
+
+        const GAP = 0.08; // seconds of silence between beats
+        const gapBytes = new Uint8Array(Math.round(SR * GAP) * 2);
+        const parts: Uint8Array[] = [];
+        const captions: { text: string; start: number; end: number }[] = [];
+        const beatTimes: { start: number; end: number }[] = [];
+        let t = 0;
+        lines.forEach((line, k) => {
+            const dur = pcm[k].length / (SR * 2);
+            beatTimes.push({ start: +t.toFixed(3), end: +(t + dur + GAP).toFixed(3) });
+            timeCaptions(line, t + TRIM_PAD, Math.max(0.2, dur - TRIM_PAD * 2)).forEach((c) => captions.push(c));
+            parts.push(pcm[k], gapBytes);
+            t += dur + GAP;
+        });
+        return { blob: makeWav(parts), captions, duration: t, beatTimes, timingSource: 'per-beat' };
     };
 
     // Matchup Overlay State
@@ -3017,13 +3094,11 @@ export default function Home() {
                                         {/* Audio Narration Export (chunked, with caption timings) */}
                                         <button
                                             onClick={async () => {
-                                                const chunks = buildChunks(scriptResult.beats || []);
-                                                if (chunks.length === 0 && scriptResult.fullScript) chunks.push(String(scriptResult.fullScript));
-                                                if (chunks.length === 0) return;
+                                                if (!(scriptResult.beats || []).length) return;
                                                 setIsGeneratingAudio(true);
                                                 try {
-                                                    const r = await narrateChunks(chunks, true, (i, n) => setAudioProgress(`VOICING ${i}/${n}...`));
-                                                    setNarration({ captions: r.captions, duration: r.duration, timingSource: r.timingSource, audioUrl: URL.createObjectURL(r.blob) });
+                                                    const r = await narrateBeats(scriptResult.beats, (i, n) => setAudioProgress(`VOICING ${i}/${n}...`));
+                                                    setNarration({ captions: r.captions, duration: r.duration, timingSource: r.timingSource, audioUrl: URL.createObjectURL(r.blob), beatTimes: r.beatTimes });
                                                     downloadBlob(r.blob, `wtf_willy_${slug(scriptResult.title)}.wav`);
                                                 } catch (e: any) {
                                                     alert('Audio export failed: ' + (e.message || e));
@@ -3055,12 +3130,11 @@ export default function Home() {
                                         <button
                                             onClick={async () => {
                                                 if (narration?.audioUrl) { setShowVideo(true); return; }
-                                                const chunks = buildChunks(scriptResult.beats || []);
-                                                if (chunks.length === 0) return;
+                                                if (!(scriptResult.beats || []).length) return;
                                                 setIsGeneratingAudio(true);
                                                 try {
-                                                    const r = await narrateChunks(chunks, true, (i, n) => setAudioProgress(`VOICING ${i}/${n}...`));
-                                                    setNarration({ captions: r.captions, duration: r.duration, timingSource: r.timingSource, audioUrl: URL.createObjectURL(r.blob) });
+                                                    const r = await narrateBeats(scriptResult.beats, (i, n) => setAudioProgress(`VOICING ${i}/${n}...`));
+                                                    setNarration({ captions: r.captions, duration: r.duration, timingSource: r.timingSource, audioUrl: URL.createObjectURL(r.blob), beatTimes: r.beatTimes });
                                                     setShowVideo(true);
                                                 } catch (e: any) {
                                                     alert('Make video failed: ' + (e.message || e));

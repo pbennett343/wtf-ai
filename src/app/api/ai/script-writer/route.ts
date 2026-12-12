@@ -74,7 +74,7 @@ A historical anomaly or glitch-in-the-matrix sports fact: "first time since 19XX
 ## BEATS
 Break the script into beats of 2-4 seconds each (roughly 5-12 spoken words). Each beat is one visual moment. Mix visuals so attention keeps resetting.
 STRICT RULE: the ONLY text that ever appears in the video is the exact spoken captions. Never plan on-screen text, titles, labels, numbers or graphics with words. Visual types:
-- "photo_callout": slow zoom on one of the uploaded photos, with an optional shape callout (circle, arrow, x) on the key detail
+- "photo_callout": slow zoom on one of the uploaded photos
 - "impact": a hard slam-zoom + shake on a photo, for the biggest number / most unbelievable moment (the number is spoken and shows in the captions)
 - "clipping": one of the uploaded stat SCREENSHOTS shown as a tilted card (only if a screenshot was uploaded)
 Willy T on-screen moments are RARE: set "willyAfter": true on only ${L.cameos} beat(s). On those beats the video cuts to Willy T at his desk saying that line (best right after the most unbelievable number, e.g. "Yeah. You heard me."). Keep those lines short.
@@ -106,14 +106,14 @@ For each beat, list 1-2 "emphasis" words (exact words from the line) that should
       "line": "exact words Willy T says in this beat",
       "visual": "photo_callout",
       "photo": 0,
-      "callout": "circle",
+      "callout": null,
       "emphasis": ["1919"],
       "willyAfter": false
     }
   ],
   "fullScript": "all beat lines joined into one continuous read-aloud script"
 }
-"callout" is one of "circle", "arrow", "x", or null. "photo" is an image index or null. "visual" is one of "photo_callout", "impact", "clipping".`;
+"callout" is always null (no shapes). "photo" is an image index or null. "visual" is one of "photo_callout", "impact", "clipping".`;
 
         const parts: any[] = [];
         let userMessage = "";
