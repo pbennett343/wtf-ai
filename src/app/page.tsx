@@ -101,21 +101,51 @@ const scriptToText = (s: any) => {
 const SR = 24000; // Gemini TTS: 24kHz 16-bit mono PCM
 const TRIM_PAD = 0.04; // seconds kept before/after speech when trimming
 
-const fetchPcm = async (text: string, voice: string): Promise<Uint8Array> => {
-    for (let attempt = 0; attempt < 2; attempt++) {
-        const res = await fetch('/api/ai/narrate', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text, voice, withTimings: false }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data.pcmBase64) {
+// Google's voice model allows 10 requests per minute on our tier (Tier 1). Pace to 9/min so we never hit it,
+// and if we still get a 429 (other tabs, test voice) or a 503 (busy), wait the time Google asks for and retry.
+const TTS_PER_MIN = 9;
+const ttsStarts: number[] = [];
+const ttsSlot = async (onWait?: (secs: number) => void) => {
+    for (;;) {
+        const now = Date.now();
+        while (ttsStarts.length && now - ttsStarts[0] > 60_000) ttsStarts.shift();
+        if (ttsStarts.length < TTS_PER_MIN) { ttsStarts.push(now); return; }
+        const wait = 60_000 - (now - ttsStarts[0]) + 300;
+        onWait?.(Math.ceil(wait / 1000));
+        await new Promise((r) => setTimeout(r, Math.min(wait, 5000)));
+    }
+};
+const fetchPcm = async (text: string, voice: string, onWait?: (secs: number) => void): Promise<Uint8Array> => {
+    const MAX = 6;
+    for (let attempt = 0; attempt < MAX; attempt++) {
+        await ttsSlot(onWait);
+        let res: Response | null = null;
+        let data: any = {};
+        try {
+            res = await fetch('/api/ai/narrate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text, voice, withTimings: false }),
+            });
+            data = await res.json().catch(() => ({}));
+        } catch {
+            res = null; // network blip
+        }
+        if (res && res.ok && data.pcmBase64) {
             const bin = atob(data.pcmBase64);
             const bytes = new Uint8Array(bin.length - (bin.length % 2));
             for (let i = 0; i < bytes.length; i++) bytes[i] = bin.charCodeAt(i);
             return bytes;
         }
-        if (attempt === 1) throw new Error(data.error || 'Narration failed');
+        const status = res?.status ?? 0;
+        const retryable = !res || status === 429 || status === 500 || status === 503 || status === 504;
+        if (!retryable || attempt === MAX - 1) {
+            if (status === 429) throw new Error("Google's voice speed limit is still maxed after several retries (this is a per-minute limit, not your credits). Wait a minute and press it again: finished lines are saved and won't be re-voiced.");
+            throw new Error(data.error || 'Narration failed');
+        }
+        const wait = status === 429 ? Math.max(10, Number(data.retryAfter) || 20) : Math.min(20, 2 * (attempt + 1));
+        onWait?.(wait);
+        await new Promise((r) => setTimeout(r, wait * 1000));
     }
     throw new Error('Narration failed');
 };
@@ -322,21 +352,32 @@ export default function Home() {
     // PRECISE TIMING: voice every beat separately, trim its silence, and stitch.
     // Beat start/end times are then exact (measured from the audio), and captions are
     // timed inside each short beat by syllable weight. Captions = the exact script words.
-    const narrateBeats = async (beatsIn: any[], onProgress?: (i: number, n: number) => void) => {
+    // Each voiced line is cached (voice + exact text), so editing one line only re-voices that line.
+    const pcmCache = useRef(new Map<string, Uint8Array>());
+    const narrateBeats = async (beatsIn: any[], onProgress?: (i: number, n: number) => void, onStatus?: (s: string) => void) => {
         const lines = (beatsIn || []).map((b: any) => String(b?.line || '').trim()).filter(Boolean);
         if (lines.length === 0) throw new Error('No script lines to voice');
+        const keyOf = (line: string) => `${willyVoice}|${line}`;
         const pcm: Uint8Array[] = new Array(lines.length);
+        const todo: number[] = [];
+        lines.forEach((line, k) => {
+            const hit = pcmCache.current.get(keyOf(line));
+            if (hit) pcm[k] = hit; else todo.push(k);
+        });
         let next = 0;
-        let done = 0;
+        let done = lines.length - todo.length;
+        onProgress?.(done, lines.length);
         const worker = async () => {
-            while (next < lines.length) {
-                const k = next++;
-                pcm[k] = trimPcm(await fetchPcm(lines[k], willyVoice));
+            while (next < todo.length) {
+                const k = todo[next++];
+                const raw = await fetchPcm(lines[k], willyVoice, (s) => onStatus?.(`VOICING ${done}/${lines.length} · WAITING ${s}s (GOOGLE 10/MIN LIMIT)`));
+                pcm[k] = trimPcm(raw);
+                pcmCache.current.set(keyOf(lines[k]), pcm[k]);
                 done++;
                 onProgress?.(done, lines.length);
             }
         };
-        await Promise.all([worker(), worker(), worker()]);
+        await Promise.all([worker(), worker()]);
 
         const GAP = 0.08; // seconds of silence between beats
         const gapBytes = new Uint8Array(Math.round(SR * GAP) * 2);
@@ -3202,7 +3243,7 @@ export default function Home() {
                                                 if (!(scriptResult.beats || []).length) return;
                                                 setIsGeneratingAudio(true);
                                                 try {
-                                                    const r = await narrateBeats(scriptResult.beats, (i, n) => setAudioProgress(`VOICING ${i}/${n}...`));
+                                                    const r = await narrateBeats(scriptResult.beats, (i, n) => setAudioProgress(`VOICING ${i}/${n}...`), (s) => setAudioProgress(s));
                                                     setNarration({ captions: r.captions, duration: r.duration, timingSource: r.timingSource, audioUrl: URL.createObjectURL(r.blob), beatTimes: r.beatTimes, mouth: r.mouth });
                                                     downloadBlob(r.blob, `wtf_willy_${slug(scriptResult.title)}.wav`);
                                                 } catch (e: any) {
@@ -3238,7 +3279,7 @@ export default function Home() {
                                                 if (!(scriptResult.beats || []).length) return;
                                                 setIsGeneratingAudio(true);
                                                 try {
-                                                    const r = await narrateBeats(scriptResult.beats, (i, n) => setAudioProgress(`VOICING ${i}/${n}...`));
+                                                    const r = await narrateBeats(scriptResult.beats, (i, n) => setAudioProgress(`VOICING ${i}/${n}...`), (s) => setAudioProgress(s));
                                                     setNarration({ captions: r.captions, duration: r.duration, timingSource: r.timingSource, audioUrl: URL.createObjectURL(r.blob), beatTimes: r.beatTimes, mouth: r.mouth });
                                                     setShowVideo(true);
                                                 } catch (e: any) {

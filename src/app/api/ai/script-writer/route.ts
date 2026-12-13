@@ -72,6 +72,7 @@ The user writes each stat very carefully; the exact wording is what makes it acc
 - When Willy states one of those stats, use the user's sentence as written: same words, same order, same numbers, same qualifiers ("first non-transfer", "since 2018", "in 5 years", "regular season", etc.). Do not paraphrase, shorten, round, or reorder it. A long stat may be split across consecutive beats at natural pauses, keeping every word.
 - Only allowed changes: spell out symbols/abbreviations so they read aloud ("#1" -> "number one", "yds" -> "yards", "vs." -> "versus").
 - Everything AROUND the stats is yours to write as normal: the hook, setup, context, transitions, re-hooks, Willy's reactions, and the closer. Those lines can never change or add facts.
+- SCREENSHOT RULE: any beat whose line is read from text inside an uploaded image MUST be "visual": "clipping" with "photo" set to that exact image's index, so viewers see the source while Willy reads it. If the stat spans several beats, every one of those beats shows that same image as a clipping.
 
 ## LENGTH: ${L.label}
 - Target: ${L.seconds}, ${L.words}, ${L.beats}.
@@ -82,12 +83,12 @@ Break the script into beats of 2-4 seconds each (roughly 5-12 spoken words). Eac
 STRICT RULE: the ONLY text that ever appears in the video is the exact spoken captions. Never plan on-screen text, titles, labels, numbers or graphics with words. Visual types:
 - "photo_callout": slow zoom on one of the uploaded photos
 - "impact": a hard slam-zoom + shake on a photo, for the biggest number / most unbelievable moment (the number is spoken and shows in the captions)
-- "clipping": one of the uploaded stat SCREENSHOTS shown as a tilted card (only if a screenshot was uploaded)
+- "clipping": one of the uploaded images shown whole on a tilted card. REQUIRED for any line read from text in an uploaded image (that image's index in "photo")
 Willy T on-screen moments are RARE: set "willyAfter": true on only ${L.cameos} beat(s). On those beats the video cuts to Willy T at his desk saying that line (best right after the most unbelievable number, e.g. "Yeah. You heard me."). Keep those lines short. Match "willyMood" to the line from: "shocked" (hands behind head), "mindblown" (hand on forehead), "skeptical" (wide shrug), "leanin" (elbows on desk secret), "point" (pointing at camera/stat), "explain" (talking with hands), "count" (counting 1-2-3), "notes" (checking desk paper), "laugh" (cracking up), "smug" (confident smirk), "sideeye", "neutral". Vary them.
 
 ## PACKAGING (the first 2 seconds are the thumbnail)
 - The hook MUST open a loop the brain needs closed: tease the anomaly, hold back the payoff.
-- Beat 1 is always "photo_callout" on the strongest photo.
+- Beat 1 is "photo_callout" on the strongest photo, unless its line is read from an image's text (then the screenshot rule applies).
 - "hookText": 2-4 word text for the post COVER image only (never shown inside the video), ALL CAPS. Pick ONE style:${HOOK_STYLES}
 - "title": the post caption/title. Stack: specific proof (a real number/name) + open loop. No clickbait that the video doesn't pay off.
 

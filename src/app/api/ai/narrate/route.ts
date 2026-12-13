@@ -127,6 +127,11 @@ export async function POST(req: Request) {
         });
     } catch (err: any) {
         console.error("Narrate error:", err);
-        return NextResponse.json({ error: err.message || "Narration failed" }, { status: 500 });
+        const msg = String(err?.message || "Narration failed");
+        const status = Number(err?.status) || (/RESOURCE_EXHAUSTED|429|quota/i.test(msg) ? 429 : /UNAVAILABLE|overloaded|503/i.test(msg) ? 503 : 500);
+        // Google tells us how long to wait on rate limits: "retryDelay":"36s" or "Please retry in 36.36s"
+        const m = msg.match(/retryDelay"?\s*:\s*"?(\d+(?:\.\d+)?)s/i) || msg.match(/retry in (\d+(?:\.\d+)?)s/i);
+        const retryAfter = m ? Math.ceil(Number(m[1])) : status === 429 ? 20 : status === 503 ? 4 : 0;
+        return NextResponse.json({ error: msg, status, retryAfter }, { status: status >= 400 && status < 600 ? status : 500 });
     }
 }
