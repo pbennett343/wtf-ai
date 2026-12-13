@@ -77,7 +77,7 @@ STRICT RULE: the ONLY text that ever appears in the video is the exact spoken ca
 - "photo_callout": slow zoom on one of the uploaded photos
 - "impact": a hard slam-zoom + shake on a photo, for the biggest number / most unbelievable moment (the number is spoken and shows in the captions)
 - "clipping": one of the uploaded stat SCREENSHOTS shown as a tilted card (only if a screenshot was uploaded)
-Willy T on-screen moments are RARE: set "willyAfter": true on only ${L.cameos} beat(s). On those beats the video cuts to Willy T at his desk saying that line (best right after the most unbelievable number, e.g. "Yeah. You heard me."). Keep those lines short.
+Willy T on-screen moments are RARE: set "willyAfter": true on only ${L.cameos} beat(s). On those beats the video cuts to Willy T at his desk saying that line (best right after the most unbelievable number, e.g. "Yeah. You heard me."). Keep those lines short. For each Willy beat also set "willyMood" to one of "shocked", "skeptical", "smug", "sideeye", "neutral": shocked at the craziest number, skeptical or sideeye at doubters/haters, smug when the stat proves the point. Vary them across the video.
 
 ## PACKAGING (the first 2 seconds are the thumbnail)
 - The hook MUST open a loop the brain needs closed: tease the anomaly, hold back the payoff.
@@ -108,7 +108,8 @@ For each beat, list 1-2 "emphasis" words (exact words from the line) that should
       "photo": 0,
       "callout": null,
       "emphasis": ["1919"],
-      "willyAfter": false
+      "willyAfter": false,
+      "willyMood": null
     }
   ],
   "fullScript": "all beat lines joined into one continuous read-aloud script"

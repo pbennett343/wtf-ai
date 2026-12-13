@@ -3086,6 +3086,21 @@ export default function Home() {
                                                             <input type="checkbox" checked={!!b.willyAfter} onChange={(e) => updateBeat(b.id, { willyAfter: e.target.checked })} />
                                                             🎬 Willy on screen
                                                         </label>
+                                                        {b.willyAfter && (
+                                                            <select
+                                                                value={b.willyMood || ''}
+                                                                onChange={(e) => updateBeat(b.id, { willyMood: e.target.value || null })}
+                                                                className="rounded px-1 py-0.5 text-[10px] text-white focus:outline-none"
+                                                                style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }}
+                                                            >
+                                                                <option value="">Auto face</option>
+                                                                <option value="neutral">😐 Neutral</option>
+                                                                <option value="shocked">😳 Shocked</option>
+                                                                <option value="skeptical">🤨 Skeptical</option>
+                                                                <option value="smug">😏 Smug</option>
+                                                                <option value="sideeye">👀 Side-eye</option>
+                                                            </select>
+                                                        )}
                                                     </div>
                                                 </div>
                                             ))}

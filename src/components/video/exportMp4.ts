@@ -3,6 +3,7 @@
 // No servers, no extra cost. The tab must stay open/visible while it records.
 import { interpolate, spring } from "remotion";
 import type { WtfVideoProps } from "./WtfVideo";
+import { MOUTH_SPRITES } from "./rig";
 
 const W = 1080;
 const H = 1920;
@@ -57,8 +58,13 @@ export async function exportMp4(props: WtfVideoProps, durationInFrames: number, 
     const photoImgs = await Promise.all(props.photos.map((p) => loadImg(p)));
     const logo = await loadImg("/wtf-logo-transparent.png");
     const useRig = !!(props.rig && props.mouth && props.mouth.length);
-    const rigBase = useRig ? await loadImg(props.rig!.base) : null;
-    const rigMouths = useRig ? await Promise.all(props.rig!.mouths.map((m) => (m ? loadImg(m) : Promise.resolve(null)))) : [];
+    const poseImgs = new Map<string, HTMLImageElement | null>();
+    if (useRig) {
+        const files = Object.values(props.rig!.poses).flat().map((p) => p.file);
+        const loaded = await Promise.all(files.map((f) => loadImg(f)));
+        files.forEach((f, i) => poseImgs.set(f, loaded[i]));
+    }
+    const spriteImgs = useRig ? await Promise.all(MOUTH_SPRITES.map((n) => (props.rig!.sprites[n] ? loadImg(props.rig!.sprites[n].file) : Promise.resolve(null)))) : [];
 
     const willy = document.createElement("video");
     willy.src = props.willyClip;
@@ -120,15 +126,33 @@ export async function exportMp4(props: WtfVideoProps, durationInFrames: number, 
         ctx.scale(punch, punch);
         ctx.translate(-W / 2, -H / 2);
 
-        if (b.willy && useRig && rigBase) {
+        if (b.willy && useRig) {
+            const rig = props.rig!;
+            const poses = rig.poses[b.mood] || rig.poses.neutral;
+            const second = f > dur / 2 && poses.length > 1;
+            const pose = poses[second ? 1 : 0];
+            const img = poseImgs.get(pose.file);
             const s = spring({ frame: f, fps: FPS, config: { damping: 14 } });
             const g = Math.round(b.start * FPS) + f; // global frame
-            const breathe = Math.sin((g / FPS) * Math.PI * 0.8) * 0.006;
-            const scale = interpolate(s, [0, 1], [1.3, f > dur / 2 ? 1.18 : 1.04]) + breathe;
+            const scale = interpolate(s, [0, 1], [1.3, f > dur / 2 ? 1.18 : 1.04]) + Math.sin((g / FPS) * Math.PI * 0.8) * 0.006;
             const bob = Math.sin((g / FPS) * Math.PI * 1.3) * 3;
-            drawCover(ctx, rigBase, rigBase.naturalWidth, rigBase.naturalHeight, scale, 0, bob, 0.35);
-            const m = rigMouths[props.mouth![g] ?? 0];
-            if (m) drawCover(ctx, m, m.naturalWidth, m.naturalHeight, scale, 0, bob, 0.35);
+            const tilt = (i % 2 === 0 ? 1 : -1) * (f > dur / 2 ? -1.2 : 1.2) * s;
+            ctx.save();
+            ctx.translate(W / 2, H * 0.35 + bob);
+            ctx.rotate((tilt * Math.PI) / 180);
+            ctx.scale(scale, scale);
+            ctx.translate(-W / 2, -H * 0.35);
+            if (img) ctx.drawImage(img, 0, 0, W, H);
+            const lv = props.mouth![g] ?? 0;
+            const sp = spriteImgs[lv];
+            const meta = rig.sprites[MOUTH_SPRITES[lv]];
+            if (sp && meta) {
+                const k = W / rig.frameW;
+                const w = meta.w * pose.scale * k;
+                const h = meta.h * pose.scale * k;
+                ctx.drawImage(sp, pose.cx * k - w / 2, pose.cy * k - h / 2, w, h);
+            }
+            ctx.restore();
         } else if (b.willy) {
             const s = spring({ frame: f, fps: FPS, config: { damping: 14 } });
             const scale = interpolate(s, [0, 1], [1.3, f > dur / 2 ? 1.18 : 1.04]);

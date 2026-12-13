@@ -1,4 +1,9 @@
 import type { Caption, VideoBeat, WtfVideoProps } from "./WtfVideo";
+import { MOODS, RIG } from "./rig";
+
+// words that read as a round "O" mouth
+const O_RE = /(oo|ou|ow|oh|\b(no|so|go|who|whoa|two|do|you|to)\b)/i;
+const AUTO_MOODS = ["shocked", "skeptical", "smug", "sideeye", "neutral"];
 
 const TAIL = 0.6; // seconds of breathing room after the last word
 
@@ -38,6 +43,7 @@ export function buildVideoProps(
     if (!exact) for (let i = 1; i < starts.length; i++) starts[i] = Math.max(starts[i], starts[i - 1] + 0.4);
 
     const end = duration + (exact ? 0.3 : TAIL);
+    let willyCount = 0;
     const vBeats: VideoBeat[] = beats.map((b, i) => ({
         id: Number(b.id) || i + 1,
         line: String(b.line || ""),
@@ -48,6 +54,7 @@ export function buildVideoProps(
         keyNumber: String(b.keyNumber || ""),
         emphasis: Array.isArray(b.emphasis) ? b.emphasis.map(String) : [],
         willy: !!b.willyAfter,
+        mood: (MOODS as readonly string[]).includes(b.willyMood) ? b.willyMood : (b.willyAfter ? AUTO_MOODS[willyCount++ % AUTO_MOODS.length] : "neutral"),
         start: starts[i],
         end: i < beats.length - 1 ? starts[i + 1] : Math.max(end, starts[i] + 0.5),
     }));
@@ -60,8 +67,13 @@ export function buildVideoProps(
             captions: narration.captions || [],
             hookText: String(script?.hookText || ""),
             willyClip,
-            mouth: narration.mouth || [],
-            rig: { base: "/mascot/rig/base.jpg", mouths: ["", "/mascot/rig/mouth_1_small.png", "/mascot/rig/mouth_2_mid.png", "/mascot/rig/mouth_3_wide.png"] },
+            mouth: (narration.mouth || []).map((lv, f) => {
+                if (lv !== 2) return lv;
+                const t = f / 30;
+                const c = (narration.captions || []).find((x) => t >= x.start && t < x.end);
+                return c && O_RE.test(c.text) ? 4 : lv;
+            }),
+            rig: RIG,
         },
         durationInFrames: Math.ceil(Math.max(end, vBeats.length ? vBeats[vBeats.length - 1].end : end) * 30),
     };

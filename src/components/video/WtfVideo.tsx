@@ -1,5 +1,6 @@
 import React from "react";
 import { AbsoluteFill, Audio, Easing, Img, Sequence, Video, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { MOUTH_SPRITES, type Rig } from "./rig";
 
 // RULE (GM, Dec 12 2026): NO text on screen except the exact script captions, at their timing.
 // Visuals are photos, shapes (circle / arrow / x), screenshots the GM uploads, and Willy T.
@@ -15,6 +16,7 @@ export type VideoBeat = {
     keyNumber: string; // kept for data only — never rendered
     emphasis: string[];
     willy: boolean;
+    mood: string; // Willy T expression: neutral | shocked | skeptical | smug | sideeye
     start: number; // seconds
     end: number; // seconds
 };
@@ -28,8 +30,8 @@ export type WtfVideoProps = {
     captions: Caption[];
     hookText: string; // kept for data only — never rendered
     willyClip: string;
-    mouth?: number[]; // lip-sync: mouth shape per video frame (0 closed .. 3 wide)
-    rig?: { base: string; mouths: string[] }; // Willy at the desk + mouth overlays (same size as base)
+    mouth?: number[]; // lip-sync: mouth shape per video frame (0 closed, 1 small, 2 mid, 3 wide, 4 o)
+    rig?: Rig; // Willy T expression poses (mouth erased) + mouth sprites
 };
 
 // ───────────────────────── Brand ─────────────────────────
@@ -167,21 +169,32 @@ const Willy: React.FC<{ src: string; dur: number }> = ({ src, dur }) => {
     );
 };
 
-// Lip-synced Willy: still desk frame + mouth shape picked from the voice loudness at this exact frame.
-const WillyRig: React.FC<{ rig: { base: string; mouths: string[] }; mouth: number[]; from: number; dur: number }> = ({ rig, mouth, from, dur }) => {
+// Lip-synced, expressive Willy: an expression pose (mouth erased) + the mouth sprite for this exact frame.
+// Two poses per beat (jump-cut at the halfway punch-in) so his face changes mid-line.
+const K = 1080 / 720;
+const WillyRig: React.FC<{ rig: Rig; mood: string; mouth: number[]; from: number; dur: number; seed: number }> = ({ rig, mood, mouth, from, dur, seed }) => {
     const frame = useCurrentFrame();
+    const poses = rig.poses[mood] || rig.poses.neutral;
+    const second = frame > dur / 2 && poses.length > 1;
+    const pose = poses[second ? 1 : 0];
     const s = spring({ frame, fps: FPS, config: { damping: 14 } });
-    const target = frame > dur / 2 ? 1.18 : 1.04;
-    const breathe = Math.sin(((from + frame) / FPS) * Math.PI * 0.8) * 0.006;
-    const scale = interpolate(s, [0, 1], [1.3, target]) + breathe;
-    const bob = Math.sin(((from + frame) / FPS) * Math.PI * 1.3) * 3;
-    const level = mouth[from + frame] ?? 0;
-    const layer = { position: "absolute" as const, inset: 0, width: "100%", height: "100%", objectFit: "cover" as const };
+    const g = from + frame;
+    const scale = interpolate(s, [0, 1], [1.3, frame > dur / 2 ? 1.18 : 1.04]) + Math.sin((g / FPS) * Math.PI * 0.8) * 0.006;
+    const bob = Math.sin((g / FPS) * Math.PI * 1.3) * 3;
+    const tilt = (seed % 2 === 0 ? 1 : -1) * (frame > dur / 2 ? -1.2 : 1.2) * s;
+    const level = mouth[g] ?? 0;
+    const full = { position: "absolute" as const, inset: 0, width: "100%", height: "100%", objectFit: "cover" as const };
     return (
         <AbsoluteFill style={{ background: "#000", overflow: "hidden" }}>
-            <AbsoluteFill style={{ transform: `translateY(${bob}px) scale(${scale})`, transformOrigin: "50% 35%" }}>
-                <Img src={rig.base} style={layer} />
-                {rig.mouths.map((m, i) => (m ? <Img key={i} src={m} style={{ ...layer, opacity: level === i ? 1 : 0 }} /> : null))}
+            <AbsoluteFill style={{ transform: `translateY(${bob}px) rotate(${tilt}deg) scale(${scale})`, transformOrigin: "50% 35%" }}>
+                {poses.map((p, i) => <Img key={p.file} src={p.file} style={{ ...full, opacity: (second ? 1 : 0) === i ? 1 : 0 }} />)}
+                {MOUTH_SPRITES.map((name, i) => {
+                    const sp = rig.sprites[name];
+                    if (!sp) return null;
+                    const w = sp.w * pose.scale * K;
+                    const h = sp.h * pose.scale * K;
+                    return <Img key={name} src={sp.file} style={{ position: "absolute", left: pose.cx * K - w / 2, top: pose.cy * K - h / 2, width: w, height: h, opacity: level === i ? 1 : 0 }} />;
+                })}
             </AbsoluteFill>
         </AbsoluteFill>
     );
@@ -243,7 +256,7 @@ export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, audioUrl, cap
                 const bg = photo || photos[i % Math.max(1, photos.length)] || null;
                 let content: React.ReactNode;
                 const still = !b.willy && b.visual === "none";
-                if (b.willy) content = rig && mouth && mouth.length ? <WillyRig rig={rig} mouth={mouth} from={from} dur={dur} /> : <Willy src={willyClip} dur={dur} />;
+                if (b.willy) content = rig && mouth && mouth.length ? <WillyRig rig={rig} mood={b.mood} mouth={mouth} from={from} dur={dur} seed={i} /> : <Willy src={willyClip} dur={dur} />;
                 else if (still) content = <Still src={bg} />;
                 else if (b.visual === "clipping") content = <Clipping src={photo} bg={bg} />;
                 else if (b.visual === "impact" || b.visual === "big_number" || b.visual === "counter_bars") content = <Impact src={bg} callout={b.callout} />;
