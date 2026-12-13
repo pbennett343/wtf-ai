@@ -273,6 +273,15 @@ export default function Home() {
         setScriptImages((prev) => prev.filter((_, idx) => idx !== i));
         setPhotoFraming((prev) => prev.filter((_, idx) => idx !== i));
         setCropIndex((cur) => (cur === i ? null : cur !== null && cur > i ? cur - 1 : cur));
+        // keep each beat pointing at the same photo after the numbers shift down
+        setScriptResult((prev: any) => (prev?.beats ? {
+            ...prev,
+            beats: prev.beats.map((b: any) => {
+                const p = b.photo === null || b.photo === undefined || b.photo === '' ? null : Number(b.photo);
+                if (p === null) return b;
+                return { ...b, photo: p === i ? null : p > i ? p - 1 : p };
+            }),
+        } : prev));
     };
     const [isGeneratingScript, setIsGeneratingScript] = useState(false);
     const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);

@@ -5,180 +5,168 @@
   "neutral": [
    {
     "file": "/mascot/rig/p_neutral_0.jpg",
-    "cx": 362.9,
-    "cy": 573.8,
+    "cx": 361.5,
+    "cy": 574.0,
     "scale": 1.0
    },
    {
     "file": "/mascot/rig/p_neutral_1.jpg",
-    "cx": 362.2,
-    "cy": 573.6,
+    "cx": 361.5,
+    "cy": 573.5,
     "scale": 1.0
    }
   ],
   "shocked": [
    {
     "file": "/mascot/rig/p_shocked_0.jpg",
-    "cx": 360.0,
-    "cy": 586.5,
-    "scale": 1.0
-   },
-   {
-    "file": "/mascot/rig/p_shocked_1.jpg",
-    "cx": 358.0,
-    "cy": 564.7,
+    "cx": 359.5,
+    "cy": 586.0,
     "scale": 1.0
    }
   ],
   "skeptical": [
    {
     "file": "/mascot/rig/p_skeptical_0.jpg",
-    "cx": 358.3,
+    "cx": 355.0,
     "cy": 575.0,
     "scale": 1.0
    },
    {
     "file": "/mascot/rig/p_skeptical_1.jpg",
-    "cx": 340.5,
-    "cy": 569.7,
+    "cx": 338.5,
+    "cy": 570.5,
     "scale": 1.0
    }
   ],
   "smug": [
    {
     "file": "/mascot/rig/p_smug_0.jpg",
-    "cx": 362.8,
-    "cy": 579.7,
+    "cx": 361.0,
+    "cy": 578.5,
     "scale": 1.0
    },
    {
     "file": "/mascot/rig/p_smug_1.jpg",
-    "cx": 362.2,
-    "cy": 574.5,
+    "cx": 360.5,
+    "cy": 573.0,
     "scale": 1.0
    }
   ],
   "sideeye": [
    {
     "file": "/mascot/rig/p_sideeye_0.jpg",
-    "cx": 358.2,
+    "cx": 358.0,
     "cy": 573.5,
     "scale": 1.04
-   },
-   {
-    "file": "/mascot/rig/p_sideeye_1.jpg",
-    "cx": 353.8,
-    "cy": 586.5,
-    "scale": 0.97
    }
   ],
   "explain": [
    {
     "file": "/mascot/rig/p_explain_0.jpg",
-    "cx": 353.8,
-    "cy": 575.8,
+    "cx": 352.5,
+    "cy": 573.5,
     "scale": 1.0
    },
    {
     "file": "/mascot/rig/p_explain_1.jpg",
-    "cx": 371.1,
-    "cy": 570.7,
+    "cx": 370.0,
+    "cy": 569.0,
     "scale": 1.0
    },
    {
     "file": "/mascot/rig/p_explain_2.jpg",
-    "cx": 333.8,
-    "cy": 571.0,
+    "cx": 331.5,
+    "cy": 568.0,
     "scale": 1.0
    }
   ],
   "count": [
    {
     "file": "/mascot/rig/p_count_0.jpg",
-    "cx": 374.0,
-    "cy": 565.0,
+    "cx": 372.5,
+    "cy": 563.0,
     "scale": 1.0
    },
    {
     "file": "/mascot/rig/p_count_1.jpg",
-    "cx": 373.8,
-    "cy": 575.7,
+    "cx": 371.5,
+    "cy": 574.0,
     "scale": 1.0
    },
    {
     "file": "/mascot/rig/p_count_2.jpg",
-    "cx": 373.4,
-    "cy": 575.7,
+    "cx": 371.5,
+    "cy": 574.0,
     "scale": 1.0
    }
   ],
   "notes": [
    {
     "file": "/mascot/rig/p_notes_0.jpg",
-    "cx": 366.9,
-    "cy": 611.1,
+    "cx": 363.5,
+    "cy": 610.0,
     "scale": 1.0
    },
    {
     "file": "/mascot/rig/p_notes_1.jpg",
-    "cx": 364.5,
-    "cy": 572.4,
+    "cx": 363.5,
+    "cy": 571.5,
     "scale": 1.0
    }
   ],
   "leanin": [
    {
     "file": "/mascot/rig/p_leanin_0.jpg",
-    "cx": 367.7,
-    "cy": 608.7,
+    "cx": 362.0,
+    "cy": 607.0,
     "scale": 1.05
    },
    {
     "file": "/mascot/rig/p_leanin_1.jpg",
-    "cx": 369.1,
-    "cy": 636.7,
+    "cx": 367.5,
+    "cy": 634.5,
     "scale": 1.1
    }
   ],
   "point": [
    {
     "file": "/mascot/rig/p_point_0.jpg",
-    "cx": 374.0,
-    "cy": 557.5,
+    "cx": 369.0,
+    "cy": 556.0,
     "scale": 1.0
    },
    {
     "file": "/mascot/rig/p_point_1.jpg",
-    "cx": 371.7,
-    "cy": 545.9,
+    "cx": 368.5,
+    "cy": 544.0,
     "scale": 1.0
    }
   ],
   "laugh": [
    {
     "file": "/mascot/rig/p_laugh_0.jpg",
-    "cx": 358.9,
-    "cy": 550.2,
+    "cx": 356.0,
+    "cy": 547.0,
     "scale": 1.0
    },
    {
     "file": "/mascot/rig/p_laugh_1.jpg",
-    "cx": 361.1,
-    "cy": 555.7,
+    "cx": 359.0,
+    "cy": 551.5,
     "scale": 1.0
    }
   ],
   "mindblown": [
    {
     "file": "/mascot/rig/p_mindblown_0.jpg",
-    "cx": 349.2,
-    "cy": 607.1,
+    "cx": 349.0,
+    "cy": 607.0,
     "scale": 1.0
    },
    {
     "file": "/mascot/rig/p_mindblown_1.jpg",
-    "cx": 356.5,
-    "cy": 630.9,
+    "cx": 351.5,
+    "cy": 628.5,
     "scale": 1.0
    }
   ]
