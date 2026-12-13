@@ -1,4 +1,3 @@
-import { GoogleGenAI } from "@google/genai";
 import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -56,8 +55,6 @@ export async function POST(req: Request) {
         if (!statsList && photoCount === 0) {
             return NextResponse.json({ error: "No stats or images provided" }, { status: 400 });
         }
-
-        const ai = new GoogleGenAI({ apiKey: key });
 
         const systemPrompt = `You are the head writer for WTF Stats, a viral sports media brand. You write faceless, graphics-heavy short-form videos (TikTok / Reels / Shorts, 9:16).
 
@@ -139,18 +136,27 @@ For each beat, list 1-2 "emphasis" words (exact words from the line) that should
             }
         }
 
-        const result = await ai.models.generateContent({
-            model: "gemini-2.5-flash",
-            contents: [{ role: "user", parts }],
-            config: {
-                systemInstruction: systemPrompt,
-                temperature: 0.8,
-                responseMimeType: "application/json",
-                thinkingConfig: { thinkingBudget: length === "long" ? 0 : 512 },
-            } as any,
+        // Gemini 4 Neon (tested Dec 13: ~9s, copied the GM's stat sentences exactly from a screenshot).
+        // Gemini 4 ignores temperature; depth is set with thinkingLevel. REST so the field always reaches Google.
+        const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent?key=${key}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+                contents: [{ role: "user", parts }],
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    thinkingConfig: { thinkingLevel: length === "long" ? "low" : "medium" },
+                    maxOutputTokens: 65536,
+                },
+            }),
         });
+        const gData: any = await gRes.json().catch(() => ({}));
+        if (!gRes.ok) {
+            return NextResponse.json({ error: gData?.error?.message || `Script request failed (${gRes.status})` }, { status: gRes.status });
+        }
 
-        const raw = result.text || "";
+        const raw = (gData.candidates?.[0]?.content?.parts || []).filter((p: any) => !p.thought).map((p: any) => p.text || "").join("");
         const cleaned = raw.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
 
         try {

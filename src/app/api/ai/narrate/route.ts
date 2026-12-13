@@ -4,13 +4,15 @@ import { NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-// Willy T voice candidates (Gemini prebuilt voices). The style prompt below does most of the steering.
-const VOICES = ["Charon", "Algenib", "Gacrux"] as const; // Charon = Willy T default (GM pick, Dec 12)
+// Willy T voice: Gemini 3.8 Flash TTS, prebuilt voice Charon (GM pick, Dec 12).
+// 3.8 reads the text field word-for-word, so delivery directions go in speechMetadata.style (never in the text).
+// Called over REST because the SDK may drop the speechMetadata field.
+const TTS_MODEL = "gemini-3.8-flash-tts";
+const VOICES = ["Charon"] as const;
 
 const WILLY_STYLE =
-    "Read this as Willy T: a deep, warm, raspy baritone voice of a big middle-aged Black man from Atlanta. " +
-    "Laid-back and confident with dry humor, like a storyteller who can't believe these numbers either. " +
-    "Punchy short-form sports pacing, natural pauses before big numbers. Say only the script below:";
+    "Willy T: deep, warm, raspy baritone, big middle-aged Black man from Atlanta. Laid-back, confident, dry humor, " +
+    "amused by how crazy the stat is. Talks like a real person telling a friend, natural rises and falls. Quick TikTok pace.";
 
 const SAMPLE_RATE = 24000; // Gemini TTS returns raw 24kHz 16-bit mono PCM
 
@@ -64,19 +66,35 @@ export async function POST(req: Request) {
 
         const ai = new GoogleGenAI({ apiKey: key });
 
-        const tts = await ai.models.generateContent({
-            model: "gemini-2.5-flash-preview-tts",
-            contents: [{ role: "user", parts: [{ text: `${WILLY_STYLE}\n\n${text}` }] }],
-            config: {
-                responseModalities: ["AUDIO"] as any,
-                speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } as any,
-            },
+        const ttsRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${TTS_MODEL}:generateContent?key=${key}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                contents: [{ role: "user", parts: [{ text, speechMetadata: { style: WILLY_STYLE } }] }],
+                generationConfig: {
+                    responseModalities: ["AUDIO"],
+                    speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
+                },
+            }),
         });
+        const tts: any = await ttsRes.json().catch(() => ({}));
+        if (!ttsRes.ok) {
+            const msg = String(tts?.error?.message || `Voice request failed (${ttsRes.status})`);
+            const delay = (tts?.error?.details || []).find((d: any) => d?.retryDelay)?.retryDelay;
+            const retryAfter = delay ? Math.ceil(parseFloat(delay)) : ttsRes.status === 429 ? 20 : ttsRes.status === 503 ? 4 : 0;
+            return NextResponse.json({ error: msg, status: ttsRes.status, retryAfter }, { status: ttsRes.status });
+        }
 
-        const audioB64 = (tts.candidates?.[0]?.content?.parts?.[0] as any)?.inlineData?.data;
-        if (!audioB64) return NextResponse.json({ error: "No audio data returned from Gemini" }, { status: 500 });
+        const rawB64 = tts.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+        if (!rawB64) return NextResponse.json({ error: "No audio data returned from Gemini" }, { status: 500 });
 
-        const pcm = Buffer.from(audioB64, "base64");
+        // 3.8 returns a full WAV file (24kHz 16-bit mono); the app works with raw PCM, so strip the header.
+        let pcm = Buffer.from(rawB64, "base64");
+        if (pcm.subarray(0, 4).toString() === "RIFF") {
+            const d = pcm.indexOf("data", 12);
+            if (d > 0) pcm = pcm.subarray(d + 8);
+        }
+        const audioB64 = pcm.toString("base64");
         const duration = pcm.length / (SAMPLE_RATE * 2);
 
         let captions: Caption[] = [];

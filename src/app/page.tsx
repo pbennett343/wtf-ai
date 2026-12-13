@@ -101,24 +101,10 @@ const scriptToText = (s: any) => {
 const SR = 24000; // Gemini TTS: 24kHz 16-bit mono PCM
 const TRIM_PAD = 0.04; // seconds kept before/after speech when trimming
 
-// Google's voice model allows 10 requests per minute on our tier (Tier 1). Pace to 9/min so we never hit it,
-// and if we still get a 429 (other tabs, test voice) or a 503 (busy), wait the time Google asks for and retry.
-const TTS_PER_MIN = 9;
-const ttsStarts: number[] = [];
-const ttsSlot = async (onWait?: (secs: number) => void) => {
-    for (;;) {
-        const now = Date.now();
-        while (ttsStarts.length && now - ttsStarts[0] > 60_000) ttsStarts.shift();
-        if (ttsStarts.length < TTS_PER_MIN) { ttsStarts.push(now); return; }
-        const wait = 60_000 - (now - ttsStarts[0]) + 300;
-        onWait?.(Math.ceil(wait / 1000));
-        await new Promise((r) => setTimeout(r, Math.min(wait, 5000)));
-    }
-};
+// If Google says slow down (429) or is busy (5xx), wait the time it asks for and retry instead of failing the video.
 const fetchPcm = async (text: string, voice: string, onWait?: (secs: number) => void): Promise<Uint8Array> => {
     const MAX = 6;
     for (let attempt = 0; attempt < MAX; attempt++) {
-        await ttsSlot(onWait);
         let res: Response | null = null;
         let data: any = {};
         try {
@@ -140,7 +126,7 @@ const fetchPcm = async (text: string, voice: string, onWait?: (secs: number) => 
         const status = res?.status ?? 0;
         const retryable = !res || status === 429 || status === 500 || status === 503 || status === 504;
         if (!retryable || attempt === MAX - 1) {
-            if (status === 429) throw new Error("Google's voice speed limit is still maxed after several retries (this is a per-minute limit, not your credits). Wait a minute and press it again: finished lines are saved and won't be re-voiced.");
+            if (status === 429) throw new Error("Google's voice speed limit is still maxed after several retries (a per-minute limit, not your credits). Wait a minute and press it again: finished lines are saved and won't be re-voiced.");
             throw new Error(data.error || 'Narration failed');
         }
         const wait = status === 429 ? Math.max(10, Number(data.retryAfter) || 20) : Math.min(20, 2 * (attempt + 1));
@@ -370,14 +356,14 @@ export default function Home() {
         const worker = async () => {
             while (next < todo.length) {
                 const k = todo[next++];
-                const raw = await fetchPcm(lines[k], willyVoice, (s) => onStatus?.(`VOICING ${done}/${lines.length} · WAITING ${s}s (GOOGLE 10/MIN LIMIT)`));
+                const raw = await fetchPcm(lines[k], willyVoice, (s) => onStatus?.(`VOICING ${done}/${lines.length} · GOOGLE BUSY, RETRYING IN ${s}s`));
                 pcm[k] = trimPcm(raw);
                 pcmCache.current.set(keyOf(lines[k]), pcm[k]);
                 done++;
                 onProgress?.(done, lines.length);
             }
         };
-        await Promise.all([worker(), worker()]);
+        await Promise.all([worker(), worker(), worker(), worker()]);
 
         const GAP = 0.08; // seconds of silence between beats
         const gapBytes = new Uint8Array(Math.round(SR * GAP) * 2);
@@ -3209,9 +3195,7 @@ export default function Home() {
                                                     className="w-full rounded-lg p-2 text-xs text-white focus:outline-none"
                                                     style={{ background: BRAND.navy, border: `1px solid ${BRAND.navyLight}40` }}
                                                 >
-                                                    <option value="Charon">Willy T (default)</option>
-                                                    <option value="Algenib">Alt A (gravelly)</option>
-                                                    <option value="Gacrux">Alt B (mature)</option>
+                                                    <option value="Charon">Willy T</option>
                                                 </select>
                                                 <button
                                                     onClick={async () => {
