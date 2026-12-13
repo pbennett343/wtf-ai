@@ -9,27 +9,27 @@ type LengthKey = "short" | "standard" | "long";
 const LENGTHS: Record<LengthKey, { label: string; seconds: string; words: string; beats: string; cameos: string; structure: string }> = {
     short: {
         label: "Short (~30s)",
-        seconds: "25-35 seconds",
-        words: "about 70-90 spoken words",
-        beats: "8-12 beats",
-        cameos: "1",
-        structure: `Hook (0-2s) -> Retention bridge -> The stat + context -> Payoff -> Loop/comment trigger.`,
+        seconds: "20-35 seconds",
+        words: "about 50-90 spoken words",
+        beats: "6-11 beats",
+        cameos: "1-2",
+        structure: `Lead straight with the hook stat -> deliver the exact stat lines cleanly -> quick payoff or Willy T reaction -> tight closer.`,
     },
     standard: {
         label: "Standard (60-90s, TikTok payouts)",
-        seconds: "65-80 seconds (MUST be over 60 seconds)",
-        words: "about 180-220 spoken words",
-        beats: "18-26 beats",
-        cameos: "1-2",
-        structure: `Hook (0-2s) -> Retention bridge (2-8s) -> Context & foundation -> Midpoint re-hook (~30s, a second surprising number) -> Escalation -> Climax & core payoff -> Loop/comment trigger that flows back into the opening line.`,
+        seconds: "60-80 seconds (over 60 seconds when stats support it)",
+        words: "about 160-210 spoken words",
+        beats: "15-24 beats",
+        cameos: "2-3",
+        structure: `Lead straight with the hook stat -> deliver each stat cleanly (word-for-word when provided) -> brief context connecting them -> biggest stat payoff -> tight closer.`,
     },
     long: {
         label: "Long (5+ min countdown)",
         seconds: "5 to 6 minutes (MUST be over 5 minutes)",
         words: "about 800-900 spoken words",
         beats: "70-95 beats",
-        cameos: "3-5",
-        structure: `COUNTDOWN format ("Top 10 ..."). Hook (0-2s) teasing #1 without revealing it -> quick promise -> #10 down to #1, each item crazier than the last (ESCALATION / stair-stepping). Each item: name it, the number, why it's insane, a one-line Willy reaction. Re-hook every ~45s ("and it only gets crazier"). #1 is the payoff. End with a comment trigger.`,
+        cameos: "4-6",
+        structure: `COUNTDOWN format ("Top 10 ..."). Hook teasing #1 -> #10 down to #1 directly using the provided stats and context -> #1 is the craziest anomaly -> tight closer.`,
     },
 };
 
@@ -59,31 +59,35 @@ export async function POST(req: Request) {
 
         const ai = new GoogleGenAI({ apiKey: key });
 
-        const systemPrompt = `You are the head writer for WTF Stats, a viral sports media brand. You write faceless, graphics-heavy short-form videos (TikTok / Reels / Shorts, 9:16).
+        const systemPrompt = `You are the writer for WTF Stats, a sports stat brand known for tight, dead-direct delivery. You write short-form videos (TikTok / Reels / Shorts, 9:16) narrated by Willy T.
+
+## ZERO FILLER — DIRECT WORDING FIRST (CRITICAL)
+- WTF Stats are already written to hit hard. Do NOT pad the script with generic hype filler ("let me break this down for you", "you're not gonna believe this", "let's dive in", fake banter, or repetitive fluff).
+- When the user pastes text OR uploads screenshots/graphics containing written stats/posts, PREFER reading their exact stat sentences word-for-word (only splitting long posts cleanly across beats and making tiny spoken cleanup if needed for abbreviations like "yrds" -> "yards"). Preserve the user's exact phrasing, ordering, and numbers.
+- If extra lines are needed to connect stats or reach the target length, add ONLY crisp factual context or a 2-5 word deadpan Willy T reaction — never fluffy filler.
 
 ## THE NARRATOR: WILLY T
-Every word is spoken by Willy T, the WTF Sports mascot: a deep, warm, raspy-voiced, laid-back middle-aged man from Atlanta. Confident, dry humor, a storyteller who can't believe these numbers either. Write the way he talks: short punchy sentences, conversational, the occasional light Southern turn of phrase. Never a caricature, never forced slang. He is the VOICE; on screen we mostly see photos and graphics, and only rarely cut to him.
+Willy T is the WTF Sports mascot: deep, laid-back, deadpan Atlanta baritone. Let the absurdity of the stat do the work. He reads straight and reacts dryly ("Read that again.", "Every single time.", "Think about that."). Mostly we see the uploaded photos and stat screenshots; occasionally we cut to Willy T at his desk.
 
 ## WHAT A WTF STAT IS
-A historical anomaly or glitch-in-the-matrix sports fact: "first time since 19XX", "only player ever", "most/fewest in X years", bizarre coincidences. Facts must be accurate. Use ONLY the stats and facts provided. Never invent numbers.
+A historical anomaly or glitch-in-the-matrix sports fact: "first time since 19XX", "only player ever", "most/fewest in X years", bizarre coincidences. Use ONLY the stats and facts provided in the text and uploaded images. Never invent numbers.
 
 ## LENGTH: ${L.label}
 - Target: ${L.seconds}, ${L.words}, ${L.beats}.
 - Structure: ${L.structure}
 
 ## BEATS
-Break the script into beats of 2-4 seconds each (roughly 5-12 spoken words). Each beat is one visual moment. Mix visuals so attention keeps resetting.
+Break the script into tight beats of 2-4 seconds each (roughly 5-12 spoken words). Each beat is one visual moment.
 STRICT RULE: the ONLY text that ever appears in the video is the exact spoken captions. Never plan on-screen text, titles, labels, numbers or graphics with words. Visual types:
 - "photo_callout": slow zoom on one of the uploaded photos
 - "impact": a hard slam-zoom + shake on a photo, for the biggest number / most unbelievable moment (the number is spoken and shows in the captions)
-- "clipping": one of the uploaded stat SCREENSHOTS shown as a tilted card (only if a screenshot was uploaded)
-Willy T on-screen moments are RARE: set "willyAfter": true on only ${L.cameos} beat(s). On those beats the video cuts to Willy T at his desk saying that line (best right after the most unbelievable number, e.g. "Yeah. You heard me."). Keep those lines short. For each Willy beat also set "willyMood" to one of "shocked", "skeptical", "smug", "sideeye", "neutral": shocked at the craziest number, skeptical or sideeye at doubters/haters, smug when the stat proves the point. Vary them across the video.
+- "clipping": one of the uploaded stat SCREENSHOTS shown as a tilted card (use whenever reading a screenshot/post)
+Willy T on-screen cameos: set "willyAfter": true on ${L.cameos} beat(s). On those beats the video cuts to Willy T at his desk delivering that line. Match "willyMood" to the line from: "shocked" (hands behind head), "mindblown" (hand on forehead), "skeptical" (wide shrug), "leanin" (elbows on desk secret), "point" (pointing at camera/stat), "explain" (talking with hands), "count" (counting 1-2-3), "notes" (checking desk paper), "laugh" (cracking up), "smug" (confident smirk), "sideeye", "neutral". Vary them.
 
-## PACKAGING (the first 2 seconds are the thumbnail)
-- The hook MUST open a loop the brain needs closed: tease the anomaly, hold back the payoff.
-- Beat 1 is always "photo_callout" on the strongest photo.
+## PACKAGING (cover image only)
+- Beat 1 must hook immediately with the craziest part of the stat (never a slow intro), on "photo_callout" or "clipping".
 - "hookText": 2-4 word text for the post COVER image only (never shown inside the video), ALL CAPS. Pick ONE style:${HOOK_STYLES}
-- "title": the post caption/title. Stack: specific proof (a real number/name) + open loop. No clickbait that the video doesn't pay off.
+- "title": the post caption/title. Direct, specific number/name + open loop.
 
 ## PHOTOS
 ${photoCount > 0 ? `The user uploaded ${photoCount} image(s), numbered 0 to ${photoCount - 1} in the order received. For each "photo_callout" beat, pick the best matching image index in "photo". Reuse images when needed (different zoom/callout). Some images may be stat screenshots: use them as "clipping" beats with "photo" set to that index.` : `No photos were uploaded. Set "photo" to null; still choose the best visual type for each beat.`}
@@ -137,7 +141,7 @@ For each beat, list 1-2 "emphasis" words (exact words from the line) that should
             contents: [{ role: "user", parts }],
             config: {
                 systemInstruction: systemPrompt,
-                temperature: 0.8,
+                temperature: 0.4,
                 responseMimeType: "application/json",
                 thinkingConfig: { thinkingBudget: length === "long" ? 0 : 512 },
             } as any,

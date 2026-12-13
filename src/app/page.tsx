@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect, useCallback } from "react";
 import html2canvas from "html2canvas";
 import dynamic from "next/dynamic";
 import { buildVideoProps } from "@/components/video/buildVideoProps";
+import type { PhotoFraming } from "@/components/video/WtfVideo";
 import ChartRenderer from "@/components/ChartRenderer";
 import {
     Type,
@@ -253,10 +254,26 @@ export default function Home() {
     const [currentStep, setCurrentStep] = useState<Step>(0);
     const [isExporting, setIsExporting] = useState<string | false>(false);
 
-    // WTF Script state
+    // WTF Video Maker state
     const [scriptStatsList, setScriptStatsList] = useState('');
     const [scriptNotes, setScriptNotes] = useState('');
     const [scriptImages, setScriptImages] = useState<string[]>([]);
+    const [photoFraming, setPhotoFraming] = useState<PhotoFraming[]>([]);
+    const [cropIndex, setCropIndex] = useState<number | null>(null);
+    const defaultFraming = (): PhotoFraming => ({ x: 50, y: 0, zoom: 1 });
+    const getFraming = (i: number): PhotoFraming => photoFraming[i] || { x: 50, y: 0, zoom: 1 };
+    const setFramingAt = (i: number, patch: Partial<PhotoFraming>) =>
+        setPhotoFraming((prev) => {
+            const next = [...prev];
+            while (next.length <= i) next.push(defaultFraming());
+            next[i] = { ...next[i], ...patch };
+            return next;
+        });
+    const removeScriptImage = (i: number) => {
+        setScriptImages((prev) => prev.filter((_, idx) => idx !== i));
+        setPhotoFraming((prev) => prev.filter((_, idx) => idx !== i));
+        setCropIndex((cur) => (cur === i ? null : cur !== null && cur > i ? cur - 1 : cur));
+    };
     const [isGeneratingScript, setIsGeneratingScript] = useState(false);
     const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);
     const [scriptResult, setScriptResult] = useState<any>(null);
@@ -1306,7 +1323,7 @@ export default function Home() {
         { id: 3, icon: <ImageIcon size={20} />, label: "Add Photo" },
         { id: 5, icon: <Maximize size={20} />, label: "Visuals" },
         { id: 6, icon: <Download size={20} />, label: "Finalize" },
-        { id: 7, icon: <FileText size={20} />, label: "Script" },
+        { id: 7, icon: <FileText size={20} />, label: "Video Maker" },
     ];
 
     return (
@@ -1427,8 +1444,8 @@ export default function Home() {
                                         className="flex items-center justify-center gap-2 p-4 rounded-xl border-2 border-transparent transition-all active:scale-95 bg-white hover:border-[#b42434]"
                                         style={{ borderColor: brand === 'wtf-script' ? BRAND.crimson : 'transparent' }}
                                     >
-                                        <span className="text-xl">✍️</span>
-                                        <span className="text-sm font-black uppercase text-[#3b3b6d] tracking-tight">WTF Script</span>
+                                        <span className="text-xl">🎬</span>
+                                        <span className="text-sm font-black uppercase text-[#3b3b6d] tracking-tight">Video Maker</span>
                                     </button>
                                     <a
                                         href="/clip-maker"
@@ -2869,27 +2886,27 @@ export default function Home() {
                         {currentStep === 7 && (
                             <div className="space-y-5 animate-in fade-in slide-in-from-right-4 duration-300">
                                 <h2 className="text-lg font-bold flex items-center gap-2">
-                                    <FileText style={{ color: BRAND.crimson }} /> WTF Script Writer
+                                    <FileText style={{ color: BRAND.crimson }} /> WTF Video Maker
                                 </h2>
-                                <p className="text-xs" style={{ color: BRAND.navyLight }}>Paste your stat(s) and upload photos / stat screenshots. Pick a length. AI writes a beat-by-beat script for Willy T to narrate, picks which photo goes where, and writes the hook.</p>
+                                <p className="text-xs" style={{ color: BRAND.navyLight }}>Paste your stat(s) and upload photos / stat screenshots. Tap any photo up top to crop/move it in frame. AI writes a direct, no-filler script for Willy T.</p>
 
                                 {/* Image Upload */}
                                 <div className="space-y-2">
                                     <div className="flex items-center justify-between">
                                         <label className="text-[10px] uppercase font-bold text-white/40 tracking-wider">Photos & Stat Screenshots ({scriptImages.length}/20)</label>
                                         {scriptImages.length > 0 && (
-                                            <button onClick={() => setScriptImages([])} className="text-[10px] hover:text-white transition-colors" style={{ color: BRAND.navyLight }}>Clear all</button>
+                                            <button onClick={() => { setScriptImages([]); setPhotoFraming([]); setCropIndex(null); }} className="text-[10px] hover:text-white transition-colors" style={{ color: BRAND.navyLight }}>Clear all</button>
                                         )}
                                     </div>
                                     {scriptImages.length > 0 && (
                                         <div className="grid grid-cols-5 gap-1">
                                             {scriptImages.map((img, i) => (
                                                 <div key={i} className="relative group">
-                                                    <img src={img} alt={`Photo ${i}`} className="w-full h-12 object-cover rounded" />
-                                                    <span className="absolute bottom-0 left-0 bg-black/70 text-white text-[9px] font-bold px-1 rounded-tr">{i}</span>
+                                                    <img src={img} alt={`Photo ${i}`} onClick={() => setCropIndex(i)} className="w-full h-12 object-cover rounded cursor-pointer" style={{ objectPosition: `${getFraming(i).x}% ${getFraming(i).y}%` }} />
+                                                    <span className="absolute bottom-0 left-0 bg-black/75 text-white text-[9px] font-bold px-1 rounded-tr">#{i}</span>
                                                     <button
-                                                        onClick={() => setScriptImages(prev => prev.filter((_, idx) => idx !== i))}
-                                                        className="absolute top-0 right-0 bg-black/70 text-white text-[10px] w-4 h-4 flex items-center justify-center rounded-bl opacity-0 group-hover:opacity-100 transition-opacity"
+                                                        onClick={() => removeScriptImage(i)}
+                                                        className="absolute top-0 right-0 bg-black/70 text-white text-[10px] w-4 h-4 flex items-center justify-center rounded-bl opacity-80 md:opacity-0 md:group-hover:opacity-100 transition-opacity"
                                                     >×</button>
                                                 </div>
                                             ))}
@@ -2922,6 +2939,7 @@ export default function Home() {
                                                         img.src = url;
                                                     });
                                                     setScriptImages(prev => [...prev, compressed]);
+                                                    setPhotoFraming(prev => [...prev, defaultFraming()]);
                                                 }
                                                 e.target.value = '';
                                             }} />
@@ -3094,11 +3112,18 @@ export default function Home() {
                                                                 style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }}
                                                             >
                                                                 <option value="">Auto face</option>
-                                                                <option value="neutral">😐 Neutral</option>
-                                                                <option value="shocked">😳 Shocked</option>
-                                                                <option value="skeptical">🤨 Skeptical</option>
+                                                                <option value="shocked">😱 WTF Shock</option>
+                                                                <option value="mindblown">🤯 Mind-Blown</option>
+                                                                <option value="skeptical">🤷 Shrug</option>
+                                                                <option value="leanin">👀 Lean-In</option>
+                                                                <option value="point">☝️ Point</option>
+                                                                <option value="explain">🙌 Explain</option>
+                                                                <option value="count">🔢 Count 1-2-3</option>
+                                                                <option value="notes">📄 Desk Notes</option>
+                                                                <option value="laugh">😂 Laugh</option>
                                                                 <option value="smug">😏 Smug</option>
-                                                                <option value="sideeye">👀 Side-eye</option>
+                                                                <option value="sideeye">🙄 Side-eye</option>
+                                                                <option value="neutral">😐 Neutral</option>
                                                             </select>
                                                         )}
                                                     </div>
@@ -3247,6 +3272,71 @@ export default function Home() {
                 </div>
             </div>
 
+            {/* PHOTO CROP / POSITION MODAL (Video Maker) */}
+            {cropIndex !== null && scriptImages[cropIndex] && (() => {
+                const fr = getFraming(cropIndex);
+                return (
+                    <div className="fixed inset-0 z-[110] bg-black/90 flex items-center justify-center p-4" onClick={() => setCropIndex(null)}>
+                        <div className="w-full max-w-sm rounded-2xl p-4 space-y-3" style={{ background: BRAND.navy, border: `1px solid ${BRAND.navyLight}50` }} onClick={(e) => e.stopPropagation()}>
+                            <div className="flex items-center justify-between">
+                                <span className="text-xs font-black text-white uppercase tracking-wider">Crop Photo #{cropIndex} (9:16 Frame)</span>
+                                <button onClick={() => setCropIndex(null)} className="text-xs font-black text-white px-3 py-1 rounded" style={{ background: BRAND.crimson }}>DONE</button>
+                            </div>
+                            <div
+                                className="mx-auto overflow-hidden rounded-xl bg-black relative touch-none select-none cursor-move"
+                                style={{ width: 216, height: 384, border: `2px solid ${BRAND.crimson}` }}
+                                onPointerDown={(e) => {
+                                    const startX = e.clientX;
+                                    const startY = e.clientY;
+                                    const origX = fr.x;
+                                    const origY = fr.y;
+                                    const move = (ev: PointerEvent) => {
+                                        const nx = Math.max(0, Math.min(100, Math.round(origX - (ev.clientX - startX) * 0.45)));
+                                        const ny = Math.max(0, Math.min(100, Math.round(origY - (ev.clientY - startY) * 0.45)));
+                                        setFramingAt(cropIndex, { x: nx, y: ny });
+                                    };
+                                    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+                                    window.addEventListener('pointermove', move);
+                                    window.addEventListener('pointerup', up);
+                                }}
+                            >
+                                <img
+                                    src={scriptImages[cropIndex]}
+                                    alt={`Crop ${cropIndex}`}
+                                    draggable={false}
+                                    className="w-full h-full object-cover pointer-events-none"
+                                    style={{ objectPosition: `${fr.x}% ${fr.y}%`, transform: `scale(${fr.zoom})`, transformOrigin: `${fr.x}% ${fr.y}%` }}
+                                />
+                                <div className="absolute bottom-2 inset-x-0 text-center text-[10px] font-bold text-white/80 drop-shadow pointer-events-none">Drag photo or use sliders below</div>
+                            </div>
+                            <div className="space-y-2 text-[11px]">
+                                <div className="flex items-center gap-2">
+                                    <span className="w-12 text-white/70 font-bold">Left/Right</span>
+                                    <input type="range" min={0} max={100} value={fr.x} onChange={(e) => setFramingAt(cropIndex, { x: Number(e.target.value) })} className="flex-1 accent-[#b42434]" />
+                                    <span className="w-9 text-right text-white/60">{fr.x}%</span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <span className="w-12 text-white/70 font-bold">Top/Bot</span>
+                                    <input type="range" min={0} max={100} value={fr.y} onChange={(e) => setFramingAt(cropIndex, { y: Number(e.target.value) })} className="flex-1 accent-[#b42434]" />
+                                    <span className="w-9 text-right text-white/60">{fr.y}%</span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <span className="w-12 text-white/70 font-bold">Zoom</span>
+                                    <input type="range" min={1} max={2.5} step={0.05} value={fr.zoom} onChange={(e) => setFramingAt(cropIndex, { zoom: Number(e.target.value) })} className="flex-1 accent-[#b42434]" />
+                                    <span className="w-9 text-right text-white/60">{fr.zoom.toFixed(1)}x</span>
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-4 gap-1.5 pt-1 text-[10px] font-bold">
+                                <button onClick={() => setFramingAt(cropIndex, { x: 50, y: 0, zoom: 1 })} className="py-1.5 rounded text-white" style={{ background: BRAND.navyDark }}>Top (default)</button>
+                                <button onClick={() => setFramingAt(cropIndex, { x: 50, y: 50 })} className="py-1.5 rounded text-white/80" style={{ background: BRAND.navyDark }}>Center</button>
+                                <button onClick={() => setFramingAt(cropIndex, { x: 50, y: 100 })} className="py-1.5 rounded text-white/80" style={{ background: BRAND.navyDark }}>Bottom</button>
+                                <button onClick={() => setFramingAt(cropIndex, { x: 50, y: 0, zoom: 1 })} className="py-1.5 rounded text-white/80" style={{ background: BRAND.navyDark }}>Reset</button>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
+
             {/* WILLY T VIDEO PREVIEW (modal) */}
             {showVideo && narration?.audioUrl && scriptResult && (
                 <div className="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center p-4" onClick={() => { if (exportPct === null) setShowVideo(false); }}>
@@ -3256,16 +3346,20 @@ export default function Home() {
                             <button onClick={() => setShowVideo(false)} className="text-white text-xs font-black px-3 py-1 rounded" style={{ background: BRAND.crimson }}>CLOSE</button>
                         </div>
                         {(() => {
-                            const v = buildVideoProps(scriptResult, narration, scriptImages);
+                            const v = buildVideoProps(scriptResult, narration, scriptImages, photoFraming);
                             return <VideoPreview props={v.props} durationInFrames={v.durationInFrames} />;
                         })()}
                         <button
                             onClick={async () => {
+                                // Unlock AudioContext immediately on tap so iPhone Safari doesn't block after async loads.
+                                const AC: typeof AudioContext = (window as any).AudioContext || (window as any).webkitAudioContext;
+                                const actx = new AC();
+                                actx.resume().catch(() => undefined);
                                 setExportPct(0);
                                 try {
-                                    const v = buildVideoProps(scriptResult, narration, scriptImages);
+                                    const v = buildVideoProps(scriptResult, narration, scriptImages, photoFraming);
                                     const { exportMp4 } = await import('@/components/video/exportMp4');
-                                    const r = await exportMp4(v.props, v.durationInFrames, (p) => setExportPct(Math.round(p * 100)));
+                                    const r = await exportMp4(v.props, v.durationInFrames, (p) => setExportPct(Math.round(p * 100)), actx);
                                     const name = `wtf_${slug(scriptResult.title)}.${r.ext}`;
                                     const nav: any = navigator;
                                     const file = new File([r.blob], name, { type: r.blob.type });
@@ -3275,6 +3369,7 @@ export default function Home() {
                                     }
                                     if (!shared) downloadBlob(r.blob, name);
                                 } catch (e: any) {
+                                    actx.close().catch(() => undefined);
                                     alert('MP4 export failed: ' + (e.message || e));
                                 } finally {
                                     setExportPct(null);
@@ -3293,25 +3388,102 @@ export default function Home() {
 
             {/* MAIN STAGE PREVIEW — fixed 50vh on mobile, flex-1 on desktop */}
             <div
-                className="w-full h-[50vh] md:h-screen md:flex-1 relative flex items-center justify-center order-1 md:order-2 shrink-0"
+                className="w-full h-[50vh] md:h-screen md:flex-1 relative flex items-center justify-center order-1 md:order-2 shrink-0 overflow-hidden"
                 style={{ background: `linear-gradient(135deg, ${BRAND.navyDark} 0%, #1a1a2e 100%)` }}
             >
+                {currentStep === 7 ? (
+                    <div className="w-full h-full pt-24 md:pt-8 px-4 pb-4 overflow-y-auto flex flex-col">
+                        <div className="flex items-center justify-between mb-3 shrink-0">
+                            <div>
+                                <h3 className="text-sm font-black uppercase tracking-wider text-white">Uploaded Photos ({scriptImages.length}/20)</h3>
+                                <p className="text-[11px]" style={{ color: BRAND.navyLight }}>Match each # to the beats below · Tap a photo to crop or move it</p>
+                            </div>
+                            {scriptImages.length < 20 && (
+                                <label className="px-3 py-1.5 rounded-lg text-xs font-black text-white cursor-pointer shrink-0" style={{ background: BRAND.crimson }}>
+                                    + ADD PHOTOS
+                                    <input type="file" className="hidden" accept="image/*" multiple onChange={async (e) => {
+                                        const files = Array.from(e.target.files || []);
+                                        const remaining = 20 - scriptImages.length;
+                                        for (const file of files.slice(0, remaining)) {
+                                            const compressed = await new Promise<string>((resolve) => {
+                                                const img = new window.Image();
+                                                const url = URL.createObjectURL(file);
+                                                img.onload = () => {
+                                                    const MAX = 800;
+                                                    const scale = Math.min(1, MAX / Math.max(img.width, img.height));
+                                                    const canvas = document.createElement('canvas');
+                                                    canvas.width = img.width * scale;
+                                                    canvas.height = img.height * scale;
+                                                    canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
+                                                    URL.revokeObjectURL(url);
+                                                    resolve(canvas.toDataURL('image/jpeg', 0.7));
+                                                };
+                                                img.src = url;
+                                            });
+                                            setScriptImages(prev => [...prev, compressed]);
+                                            setPhotoFraming(prev => [...prev, defaultFraming()]);
+                                        }
+                                        e.target.value = '';
+                                    }} />
+                                </label>
+                            )}
+                        </div>
+                        {scriptImages.length === 0 ? (
+                            <div className="flex-1 flex flex-col items-center justify-center text-center border-2 border-dashed rounded-2xl p-6" style={{ borderColor: BRAND.navyLight + '40' }}>
+                                <ImageIcon size={32} className="mb-2 opacity-50" style={{ color: BRAND.crimson }} />
+                                <p className="text-sm font-bold text-white/80">No photos uploaded yet</p>
+                                <p className="text-xs mt-1" style={{ color: BRAND.navyLight }}>Tap + ADD PHOTOS above (or upload below). Each photo stays pinned here with its # so you don&apos;t have to scroll up on iPhone.</p>
+                            </div>
+                        ) : (
+                            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4 gap-3 pb-4">
+                                {scriptImages.map((img, i) => {
+                                    const fr = getFraming(i);
+                                    return (
+                                        <div key={i} className="rounded-xl overflow-hidden bg-black/50 border border-white/10 flex flex-col">
+                                            <div className="relative w-full aspect-[9/16] bg-black overflow-hidden cursor-pointer" onClick={() => setCropIndex(i)}>
+                                                <img
+                                                    src={img}
+                                                    alt={`Photo ${i}`}
+                                                    className="w-full h-full object-cover"
+                                                    style={{ objectPosition: `${fr.x}% ${fr.y}%`, transform: fr.zoom !== 1 ? `scale(${fr.zoom})` : undefined, transformOrigin: `${fr.x}% ${fr.y}%` }}
+                                                />
+                                                <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md text-xs font-black text-white shadow" style={{ background: BRAND.crimson }}>
+                                                    #{i}
+                                                </span>
+                                                <button
+                                                    onClick={(e) => { e.stopPropagation(); removeScriptImage(i); }}
+                                                    className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/75 text-white text-xs font-bold flex items-center justify-center"
+                                                    title="Remove photo"
+                                                >×</button>
+                                                <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/75 text-white/90 text-[10px] font-bold">
+                                                    Crop
+                                                </span>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
+                ) : (
+                    <>
+                        {/* Render-ready hidden target (Perfect for html2canvas) */}
+                        <GraphicTemplate containerRef={exportRef} imageRef={imageOnlyRef} isHidden={true} />
 
-                {/* Render-ready hidden target (Perfect for html2canvas) */}
-                <GraphicTemplate containerRef={exportRef} imageRef={imageOnlyRef} isHidden={true} />
-
-                {/* Canvas visual view — overflow-hidden wrapper prevents 4000px layout bleed */}
-                <div
-                    style={{
-                        width: `${4000 * previewScale}px`,
-                        height: `${5333 * previewScale}px`,
-                        overflow: 'hidden',
-                        position: 'relative',
-                        flexShrink: 0,
-                    }}
-                >
-                    <GraphicTemplate />
-                </div>
+                        {/* Canvas visual view — overflow-hidden wrapper prevents 4000px layout bleed */}
+                        <div
+                            style={{
+                                width: `${4000 * previewScale}px`,
+                                height: `${5333 * previewScale}px`,
+                                overflow: 'hidden',
+                                position: 'relative',
+                                flexShrink: 0,
+                            }}
+                        >
+                            <GraphicTemplate />
+                        </div>
+                    </>
+                )}
             </div>
 
         </div>

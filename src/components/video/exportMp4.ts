@@ -2,7 +2,7 @@
 // (same timing + same motion math as the preview) and records it with the Willy T audio.
 // No servers, no extra cost. The tab must stay open/visible while it records.
 import { interpolate, spring } from "remotion";
-import type { WtfVideoProps } from "./WtfVideo";
+import type { PhotoFraming, WtfVideoProps } from "./WtfVideo";
 import { MOUTH_SPRITES } from "./rig";
 
 const W = 1080;
@@ -11,12 +11,17 @@ const FPS = 30;
 const YELLOW = "#FFD60A";
 const FONT = "Montserrat";
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
+const DEFAULT_FRAME: PhotoFraming = { x: 50, y: 0, zoom: 1 };
 const clean = (w: string) => w.toLowerCase().replace(/[^\w'-]/g, "");
 
 const loadImg = (src: string) =>
     new Promise<HTMLImageElement | null>((resolve) => {
         const img = new Image();
-        img.onload = () => resolve(img);
+        img.crossOrigin = "anonymous";
+        img.onload = async () => {
+            try { if (img.decode) await img.decode(); } catch { /* already loaded */ }
+            resolve(img);
+        };
         img.onerror = () => resolve(null);
         img.src = src;
     });
@@ -34,49 +39,124 @@ async function ensureFont() {
         link.href = "https://fonts.googleapis.com/css2?family=Montserrat:wght@800;900&display=swap";
         link.setAttribute("data-wtf-font", "1");
         document.head.appendChild(link);
-        await new Promise((r) => { link.onload = r; link.onerror = r; setTimeout(r, 3000); });
+        await new Promise((r) => { link.onload = r; link.onerror = r; setTimeout(r, 2500); });
     }
     try { await document.fonts.load(`900 84px ${FONT}`); } catch { /* falls back to Arial Black */ }
 }
 
-// Draw an image/video "object-fit: cover" into the full frame, then scale + shift around the center.
-function drawCover(ctx: CanvasRenderingContext2D, src: CanvasImageSource, sw: number, sh: number, scale = 1, dx = 0, dy = 0, originY = 0.5) {
+// Draw an image "object-fit: cover" with user crop framing (default top-center: x=50, y=0, zoom=1),
+// then apply beat animation zoom & shift around the frame center. Matches WtfVideo CSS math 1:1.
+function drawCoverFramed(
+    ctx: CanvasRenderingContext2D,
+    src: CanvasImageSource,
+    sw: number,
+    sh: number,
+    framing: PhotoFraming = DEFAULT_FRAME,
+    animScale = 1,
+    dx = 0,
+    dy = 0,
+) {
+    if (!sw || !sh) return;
     const s = Math.max(W / sw, H / sh);
-    const w = sw * s * scale;
-    const h = sh * s * scale;
-    const x = (W - w) / 2 + dx;
-    const y = H * originY - h * originY + dy;
-    ctx.drawImage(src, x, y, w, h);
+    const zw = sw * s * framing.zoom;
+    const zh = sh * s * framing.zoom;
+    const zx = (W - zw) * (framing.x / 100);
+    const zy = (H - zh) * (framing.y / 100);
+    const x = W / 2 + (zx - W / 2) * animScale + dx;
+    const y = H / 2 + (zy - H / 2) * animScale + dy;
+    ctx.drawImage(src, x, y, zw * animScale, zh * animScale);
 }
 
-export async function exportMp4(props: WtfVideoProps, durationInFrames: number, onProgress?: (p: number) => void): Promise<{ blob: Blob; ext: string }> {
+// Pre-render a true Gaussian-like blurred dark backdrop using downscale-upscale (works on iOS Safari where ctx.filter fails).
+function makeBlurredBackdrop(img: HTMLImageElement): HTMLCanvasElement {
+    const c1 = document.createElement("canvas");
+    c1.width = 54;
+    c1.height = 96;
+    const x1 = c1.getContext("2d")!;
+    x1.imageSmoothingEnabled = true;
+    x1.imageSmoothingQuality = "high";
+    const sw = img.naturalWidth || W;
+    const sh = img.naturalHeight || H;
+    const s = Math.max(c1.width / sw, c1.height / sh) * 1.2;
+    const w = sw * s, h = sh * s;
+    x1.drawImage(img, (c1.width - w) / 2, (c1.height - h) / 2, w, h);
+
+    const c2 = document.createElement("canvas");
+    c2.width = 24;
+    c2.height = 42;
+    const x2 = c2.getContext("2d")!;
+    x2.imageSmoothingEnabled = true;
+    x2.drawImage(c1, 0, 0, c2.width, c2.height);
+
+    const out = document.createElement("canvas");
+    out.width = W;
+    out.height = H;
+    const xo = out.getContext("2d")!;
+    xo.imageSmoothingEnabled = true;
+    xo.imageSmoothingQuality = "high";
+    xo.drawImage(c2, 0, 0, W, H);
+    xo.fillStyle = "rgba(0,0,0,0.58)";
+    xo.fillRect(0, 0, W, H);
+    return out;
+}
+
+function drawRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+    ctx.beginPath();
+    const rr = (ctx as any).roundRect;
+    if (typeof rr === "function") rr.call(ctx, x, y, w, h, r);
+    else ctx.rect(x, y, w, h);
+}
+
+export async function exportMp4(
+    props: WtfVideoProps,
+    durationInFrames: number,
+    onProgress?: (p: number) => void,
+    existingActx?: AudioContext,
+): Promise<{ blob: Blob; ext: string }> {
     if (!props.audioUrl) throw new Error("No voice-over yet. Click Make Video first.");
     const mime = pickMime();
     if (!mime) throw new Error("This browser can't record video. Try Chrome or Safari.");
 
-    await ensureFont();
-    const photoImgs = await Promise.all(props.photos.map((p) => loadImg(p)));
-    const logo = await loadImg("/wtf-logo-transparent.png");
-    const useRig = !!(props.rig && props.mouth && props.mouth.length);
-    const poseImgs = new Map<string, HTMLImageElement | null>();
-    if (useRig) {
-        const files = Object.values(props.rig!.poses).flat().map((p) => p.file);
-        const loaded = await Promise.all(files.map((f) => loadImg(f)));
-        files.forEach((f, i) => poseImgs.set(f, loaded[i]));
-    }
-    const spriteImgs = useRig ? await Promise.all(MOUTH_SPRITES.map((n) => (props.rig!.sprites[n] ? loadImg(props.rig!.sprites[n].file) : Promise.resolve(null)))) : [];
-
-    const willy = document.createElement("video");
-    willy.src = props.willyClip;
-    willy.muted = true;
-    willy.loop = true;
-    willy.playsInline = true;
-    willy.preload = "auto";
-    await new Promise((r) => { willy.oncanplaythrough = r; willy.onerror = r; setTimeout(r, 5000); willy.load(); });
-
     const AC: typeof AudioContext = (window as any).AudioContext || (window as any).webkitAudioContext;
-    const actx = new AC();
-    const audioBuf = await actx.decodeAudioData(await (await fetch(props.audioUrl)).arrayBuffer());
+    const actx = existingActx || new AC();
+    if (actx.state === "suspended") await actx.resume().catch(() => undefined);
+
+    const useRig = !!props.rig;
+
+    const [, photoImgs, audioArrayBuf] = await Promise.all([
+        ensureFont(),
+        Promise.all(props.photos.map((p) => loadImg(p))),
+        fetch(props.audioUrl).then((r) => r.arrayBuffer()),
+    ]);
+
+    const poseImgs = new Map<string, HTMLImageElement | null>();
+    let spriteImgs: (HTMLImageElement | null)[] = [];
+    if (useRig) {
+        const files = Array.from(new Set(Object.values(props.rig!.poses).flat().map((p) => p.file)));
+        const [loadedPoses, loadedSprites] = await Promise.all([
+            Promise.all(files.map((f) => loadImg(f))),
+            Promise.all(MOUTH_SPRITES.map((n) => (props.rig!.sprites[n] ? loadImg(props.rig!.sprites[n].file) : Promise.resolve(null)))),
+        ]);
+        files.forEach((f, i) => poseImgs.set(f, loadedPoses[i]));
+        spriteImgs = loadedSprites;
+    }
+
+    // Only load fallback video if rig is absent (avoids 5s off-DOM video stall on iPhone).
+    let willy: HTMLVideoElement | null = null;
+    if (!useRig) {
+        willy = document.createElement("video");
+        willy.src = props.willyClip;
+        willy.muted = true;
+        willy.loop = true;
+        willy.playsInline = true;
+        willy.preload = "auto";
+        await new Promise((r) => { willy!.oncanplaythrough = r; willy!.onerror = r; setTimeout(r, 4000); willy!.load(); });
+    }
+
+    // Pre-blur every photo once before recording starts.
+    const blurredPhotos = photoImgs.map((im) => (im ? makeBlurredBackdrop(im) : null));
+
+    const audioBuf = await actx.decodeAudioData(audioArrayBuf);
     const dest = actx.createMediaStreamDestination();
     const source = actx.createBufferSource();
     source.buffer = audioBuf;
@@ -86,11 +166,10 @@ export async function exportMp4(props: WtfVideoProps, durationInFrames: number, 
     canvas.width = W;
     canvas.height = H;
     const ctx = canvas.getContext("2d")!;
-    const filterOK = "filter" in ctx;
 
     const stream = canvas.captureStream(FPS);
     dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
-    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8_000_000, audioBitsPerSecond: 160_000 });
+    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000, audioBitsPerSecond: 160_000 });
     const chunks: Blob[] = [];
     rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
     const stopped = new Promise<void>((r) => { rec.onstop = () => r(); });
@@ -103,22 +182,20 @@ export async function exportMp4(props: WtfVideoProps, durationInFrames: number, 
 
     const photoFor = (i: number) => {
         const b = props.beats[i];
-        const own = b.photo !== null && b.photo !== undefined ? photoImgs[b.photo] : null;
-        return { own: own || null, bg: own || photoImgs[i % Math.max(1, photoImgs.length)] || null };
-    };
-
-    const drawBackdropBlur = (img: HTMLImageElement | null) => {
-        if (!img) { ctx.fillStyle = "#1b1b36"; ctx.fillRect(0, 0, W, H); return; }
-        ctx.save();
-        if (filterOK) ctx.filter = "blur(28px) brightness(0.4)";
-        drawCover(ctx, img, img.naturalWidth, img.naturalHeight, 1.2);
-        ctx.restore();
-        if (!filterOK) { ctx.fillStyle = "rgba(0,0,0,0.6)"; ctx.fillRect(0, 0, W, H); }
+        const fallbackIdx = photoImgs.length ? i % photoImgs.length : -1;
+        const pIdx = b.photo !== null && b.photo !== undefined && photoImgs[b.photo] ? b.photo : fallbackIdx;
+        const own = b.photo !== null && b.photo !== undefined ? photoImgs[b.photo] || null : null;
+        const bg = own || (pIdx >= 0 ? photoImgs[pIdx] : null);
+        const bgBlur = b.photo !== null && b.photo !== undefined && blurredPhotos[b.photo]
+            ? blurredPhotos[b.photo]
+            : pIdx >= 0 ? blurredPhotos[pIdx] : null;
+        const framing = pIdx >= 0 ? props.photoFraming?.[pIdx] || DEFAULT_FRAME : DEFAULT_FRAME;
+        return { own, bg, bgBlur, framing };
     };
 
     const drawBeat = (i: number, f: number, dur: number) => {
         const b = props.beats[i];
-        const { own, bg } = photoFor(i);
+        const { own, bg, bgBlur, framing } = photoFor(i);
         const still = !b.willy && b.visual === "none";
         const punch = still ? 1 : interpolate(f, [0, 5], [1.08, 1], clamp);
         ctx.save();
@@ -129,38 +206,39 @@ export async function exportMp4(props: WtfVideoProps, durationInFrames: number, 
         if (b.willy && useRig) {
             const rig = props.rig!;
             const poses = rig.poses[b.mood] || rig.poses.neutral;
-            const second = f > dur / 2 && poses.length > 1;
-            const pose = poses[second ? 1 : 0];
+            const poseIdx = Math.min(poses.length - 1, Math.floor((f / Math.max(1, dur)) * poses.length));
+            const pose = poses[poseIdx];
             const img = poseImgs.get(pose.file);
             const s = spring({ frame: f, fps: FPS, config: { damping: 14 } });
-            const g = Math.round(b.start * FPS) + f; // global frame
-            const scale = interpolate(s, [0, 1], [1.3, f > dur / 2 ? 1.18 : 1.04]) + Math.sin((g / FPS) * Math.PI * 0.8) * 0.006;
+            const g = Math.round(b.start * FPS) + f;
+            const scale = interpolate(s, [0, 1], [1.26, f > dur / 2 ? 1.15 : 1.03]) + Math.sin((g / FPS) * Math.PI * 0.8) * 0.006;
             const bob = Math.sin((g / FPS) * Math.PI * 1.3) * 3;
-            const tilt = (i % 2 === 0 ? 1 : -1) * (f > dur / 2 ? -1.2 : 1.2) * s;
+            const tilt = (i % 2 === 0 ? 1 : -1) * (f > dur / 2 ? -1.0 : 1.0) * s;
             ctx.save();
             ctx.translate(W / 2, H * 0.35 + bob);
             ctx.rotate((tilt * Math.PI) / 180);
             ctx.scale(scale, scale);
             ctx.translate(-W / 2, -H * 0.35);
-            if (img) ctx.drawImage(img, 0, 0, W, H);
-            const lv = props.mouth![g] ?? 0;
+            if (img && img.naturalWidth) ctx.drawImage(img, 0, 0, W, H);
+            const lv = props.mouth?.[g] ?? 0;
             const sp = spriteImgs[lv];
             const meta = rig.sprites[MOUTH_SPRITES[lv]];
-            if (sp && meta) {
+            if (sp && sp.naturalWidth && meta) {
                 const k = W / rig.frameW;
                 const w = meta.w * pose.scale * k;
                 const h = meta.h * pose.scale * k;
                 ctx.drawImage(sp, pose.cx * k - w / 2, pose.cy * k - h / 2, w, h);
             }
             ctx.restore();
-        } else if (b.willy) {
+        } else if (b.willy && willy) {
             const s = spring({ frame: f, fps: FPS, config: { damping: 14 } });
             const scale = interpolate(s, [0, 1], [1.3, f > dur / 2 ? 1.18 : 1.04]);
-            if (willy.videoWidth) drawCover(ctx, willy, willy.videoWidth, willy.videoHeight, scale, 0, 0, 0.35);
+            if (willy.videoWidth) drawCoverFramed(ctx, willy, willy.videoWidth, willy.videoHeight, { x: 50, y: 35, zoom: 1 }, scale);
         } else if (still) {
-            if (bg) drawCover(ctx, bg, bg.naturalWidth, bg.naturalHeight);
+            if (bg) drawCoverFramed(ctx, bg, bg.naturalWidth, bg.naturalHeight, framing);
         } else if (b.visual === "clipping" && own) {
-            drawBackdropBlur(bg);
+            if (bgBlur) ctx.drawImage(bgBlur, 0, 0, W, H);
+            else { ctx.fillStyle = "#1b1b36"; ctx.fillRect(0, 0, W, H); }
             const s = spring({ frame: f, fps: FPS, config: { damping: 14 } });
             const y = interpolate(s, [0, 1], [420, 0]);
             const cardW = W - 160;
@@ -171,30 +249,30 @@ export async function exportMp4(props: WtfVideoProps, durationInFrames: number, 
             ctx.save();
             ctx.translate(W / 2, 380 + cardH / 2 + y);
             ctx.rotate((-2.5 * Math.PI) / 180);
-            ctx.shadowColor = "rgba(0,0,0,0.65)";
-            ctx.shadowBlur = 90;
-            ctx.shadowOffsetY = 30;
-            ctx.fillStyle = "#fff";
-            ctx.beginPath();
-            const rr = (ctx as any).roundRect;
-            if (typeof rr === "function") rr.call(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 18);
-            else ctx.rect(-cardW / 2, -cardH / 2, cardW, cardH);
+            // Lightweight multi-layer shadow (avoids slow shadowBlur=90 per frame on mobile)
+            ctx.fillStyle = "rgba(0,0,0,0.16)";
+            drawRoundedRect(ctx, -cardW / 2 - 18, -cardH / 2 + 18, cardW + 36, cardH + 36, 28);
             ctx.fill();
-            ctx.shadowColor = "transparent";
+            ctx.fillStyle = "rgba(0,0,0,0.28)";
+            drawRoundedRect(ctx, -cardW / 2 - 6, -cardH / 2 + 12, cardW + 12, cardH + 12, 22);
+            ctx.fill();
+            ctx.fillStyle = "#fff";
+            drawRoundedRect(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 18);
+            ctx.fill();
             ctx.drawImage(own, -iw / 2, -ih / 2, iw, ih);
             ctx.restore();
         } else if (b.visual === "impact" || b.visual === "big_number" || b.visual === "counter_bars") {
             const s = spring({ frame: f, fps: FPS, config: { damping: 9, mass: 0.5 } });
             const scale = interpolate(s, [0, 1], [1.7, 1.25]) + f * 0.002;
             const shake = f < 12 ? Math.sin(f * 2.4) * (12 - f) * 1.6 : 0;
-            if (bg) drawCover(ctx, bg, bg.naturalWidth, bg.naturalHeight, scale, shake, -shake * 0.5);
+            if (bg) drawCoverFramed(ctx, bg, bg.naturalWidth, bg.naturalHeight, framing, scale, shake, -shake * 0.5);
             const flash = interpolate(f, [0, 4], [0.55, 0], clamp);
             if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${flash})`; ctx.fillRect(0, 0, W, H); }
         } else {
             const p = f / Math.max(1, dur);
             const scale = interpolate(p, [0, 1], [1.06, 1.22]);
             const dx = (i % 2 === 0 ? 1 : -1) * interpolate(p, [0, 1], [0, 28]) * scale;
-            if (bg) drawCover(ctx, bg, bg.naturalWidth, bg.naturalHeight, scale, dx);
+            if (bg) drawCoverFramed(ctx, bg, bg.naturalWidth, bg.naturalHeight, framing, scale, dx);
         }
         ctx.restore();
     };
@@ -230,14 +308,11 @@ export async function exportMp4(props: WtfVideoProps, durationInFrames: number, 
             const baseY = 1190 + li * lineH + 92;
             line.forEach((o) => {
                 ctx.font = `900 ${sizeOf(o.hit)}px ${FONT}, "Arial Black", Arial, sans-serif`;
+                ctx.lineJoin = "round";
+                ctx.lineWidth = 10;
+                ctx.strokeStyle = "rgba(0,0,0,0.85)";
+                ctx.strokeText(o.w, x, baseY);
                 ctx.fillStyle = o.hit ? YELLOW : "#fff";
-                ctx.shadowColor = "rgba(0,0,0,0.75)";
-                ctx.shadowBlur = 18;
-                ctx.shadowOffsetY = 6;
-                ctx.fillText(o.w, x, baseY);
-                ctx.shadowColor = "#000";
-                ctx.shadowBlur = 6;
-                ctx.shadowOffsetY = 0;
                 ctx.fillText(o.w, x, baseY);
                 x += o.width + gap;
             });
@@ -252,19 +327,14 @@ export async function exportMp4(props: WtfVideoProps, durationInFrames: number, 
         if (i === -1) i = props.beats.length - 1;
         const b = props.beats[i];
         if (b) {
-            const wantWilly = !!b.willy && !useRig;
-            if (wantWilly && !willyPlaying) { willy.play().catch(() => undefined); willyPlaying = true; }
-            if (!wantWilly && willyPlaying) { willy.pause(); willyPlaying = false; }
+            const wantWilly = !!b.willy && !useRig && !!willy;
+            if (wantWilly && !willyPlaying) { willy!.play().catch(() => undefined); willyPlaying = true; }
+            if (!wantWilly && willyPlaying) { willy!.pause(); willyPlaying = false; }
             const from = Math.round(b.start * FPS);
             const dur = Math.max(1, Math.round(b.end * FPS) - from);
             drawBeat(i, Math.max(0, Math.round(t * FPS) - from), dur);
         }
         drawCaptions(t);
-        if (logo) {
-            ctx.globalAlpha = 0.92;
-            ctx.drawImage(logo, W - 60 - 150, 70, 150, (logo.naturalHeight / logo.naturalWidth) * 150);
-            ctx.globalAlpha = 1;
-        }
     };
 
     drawFrame(0);
@@ -273,20 +343,24 @@ export async function exportMp4(props: WtfVideoProps, durationInFrames: number, 
     const t0 = actx.currentTime + 0.05;
     source.start(t0);
 
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve, reject) => {
         const tick = () => {
-            const t = Math.max(0, actx.currentTime - t0);
-            drawFrame(t);
-            onProgress?.(Math.min(1, t / total));
-            if (t >= total) { resolve(); return; }
-            requestAnimationFrame(tick);
+            try {
+                const t = Math.max(0, actx.currentTime - t0);
+                drawFrame(t);
+                onProgress?.(Math.min(1, t / total));
+                if (t >= total) { resolve(); return; }
+                requestAnimationFrame(tick);
+            } catch (err) {
+                reject(err);
+            }
         };
         requestAnimationFrame(tick);
     });
 
     rec.stop();
     await stopped;
-    willy.pause();
+    willy?.pause();
     try { source.stop(); } catch { /* already ended */ }
     actx.close().catch(() => undefined);
 

@@ -21,11 +21,14 @@ export type VideoBeat = {
     end: number; // seconds
 };
 
+export type PhotoFraming = { x: number; y: number; zoom: number };
+
 export type Caption = { text: string; start: number; end: number };
 
 export type WtfVideoProps = {
     beats: VideoBeat[];
     photos: string[];
+    photoFraming?: PhotoFraming[]; // per-photo crop/focus (defaults to top-center { x: 50, y: 0, zoom: 1 })
     audioUrl: string | null;
     captions: Caption[];
     hookText: string; // kept for data only — never rendered
@@ -33,6 +36,17 @@ export type WtfVideoProps = {
     mouth?: number[]; // lip-sync: mouth shape per video frame (0 closed, 1 small, 2 mid, 3 wide, 4 o)
     rig?: Rig; // Willy T expression poses (mouth erased) + mouth sprites
 };
+
+const DEFAULT_FRAME: PhotoFraming = { x: 50, y: 0, zoom: 1 };
+const frameImgStyle = (f: PhotoFraming = DEFAULT_FRAME): React.CSSProperties => ({
+    width: "100%",
+    height: "100%",
+    objectFit: "cover",
+    objectPosition: `${f.x}% ${f.y}%`,
+    transform: f.zoom !== 1 ? `scale(${f.zoom})` : undefined,
+    transformOrigin: `${f.x}% ${f.y}%`,
+    display: "block",
+});
 
 // ───────────────────────── Brand ─────────────────────────
 const RED = "#b42434";
@@ -101,7 +115,7 @@ const Callout: React.FC<{ kind: string }> = ({ kind }) => {
     return null;
 };
 
-const PhotoZoom: React.FC<{ src: string | null; callout: string | null; seed: number; dur: number }> = ({ src, callout, seed, dur }) => {
+const PhotoZoom: React.FC<{ src: string | null; framing?: PhotoFraming; callout: string | null; seed: number; dur: number }> = ({ src, framing, callout, seed, dur }) => {
     const frame = useCurrentFrame();
     const p = frame / Math.max(1, dur);
     const scale = interpolate(p, [0, 1], [1.06, 1.22]);
@@ -109,7 +123,9 @@ const PhotoZoom: React.FC<{ src: string | null; callout: string | null; seed: nu
     return (
         <AbsoluteFill style={{ overflow: "hidden", background: "#000" }}>
             {src ? (
-                <Img src={src} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${scale}) translateX(${dx}px)` }} />
+                <AbsoluteFill style={{ transform: `scale(${scale}) translateX(${dx}px)` }}>
+                    <Img src={src} style={frameImgStyle(framing)} />
+                </AbsoluteFill>
             ) : (
                 <Backdrop src={null} />
             )}
@@ -119,7 +135,7 @@ const PhotoZoom: React.FC<{ src: string | null; callout: string | null; seed: nu
 };
 
 // Impact zoom: hard slam-in + shake + flash, for the big-number moments (the number itself shows in the captions).
-const Impact: React.FC<{ src: string | null; callout: string | null }> = ({ src, callout }) => {
+const Impact: React.FC<{ src: string | null; framing?: PhotoFraming; callout: string | null }> = ({ src, framing, callout }) => {
     const frame = useCurrentFrame();
     const s = spring({ frame, fps: FPS, config: { damping: 9, mass: 0.5 } });
     const scale = interpolate(s, [0, 1], [1.7, 1.25]) + frame * 0.002;
@@ -128,7 +144,9 @@ const Impact: React.FC<{ src: string | null; callout: string | null }> = ({ src,
     return (
         <AbsoluteFill style={{ overflow: "hidden", background: "#000" }}>
             {src ? (
-                <Img src={src} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `translate(${shake}px, ${-shake * 0.5}px) scale(${scale})` }} />
+                <AbsoluteFill style={{ transform: `translate(${shake}px, ${-shake * 0.5}px) scale(${scale})` }}>
+                    <Img src={src} style={frameImgStyle(framing)} />
+                </AbsoluteFill>
             ) : (
                 <Backdrop src={null} />
             )}
@@ -175,19 +193,19 @@ const K = 1080 / 720;
 const WillyRig: React.FC<{ rig: Rig; mood: string; mouth: number[]; from: number; dur: number; seed: number }> = ({ rig, mood, mouth, from, dur, seed }) => {
     const frame = useCurrentFrame();
     const poses = rig.poses[mood] || rig.poses.neutral;
-    const second = frame > dur / 2 && poses.length > 1;
-    const pose = poses[second ? 1 : 0];
+    const poseIdx = Math.min(poses.length - 1, Math.floor((frame / Math.max(1, dur)) * poses.length));
+    const pose = poses[poseIdx];
     const s = spring({ frame, fps: FPS, config: { damping: 14 } });
     const g = from + frame;
-    const scale = interpolate(s, [0, 1], [1.3, frame > dur / 2 ? 1.18 : 1.04]) + Math.sin((g / FPS) * Math.PI * 0.8) * 0.006;
+    const scale = interpolate(s, [0, 1], [1.26, frame > dur / 2 ? 1.15 : 1.03]) + Math.sin((g / FPS) * Math.PI * 0.8) * 0.006;
     const bob = Math.sin((g / FPS) * Math.PI * 1.3) * 3;
-    const tilt = (seed % 2 === 0 ? 1 : -1) * (frame > dur / 2 ? -1.2 : 1.2) * s;
+    const tilt = (seed % 2 === 0 ? 1 : -1) * (frame > dur / 2 ? -1.0 : 1.0) * s;
     const level = mouth[g] ?? 0;
     const full = { position: "absolute" as const, inset: 0, width: "100%", height: "100%", objectFit: "cover" as const };
     return (
         <AbsoluteFill style={{ background: "#000", overflow: "hidden" }}>
             <AbsoluteFill style={{ transform: `translateY(${bob}px) rotate(${tilt}deg) scale(${scale})`, transformOrigin: "50% 35%" }}>
-                {poses.map((p, i) => <Img key={p.file} src={p.file} style={{ ...full, opacity: (second ? 1 : 0) === i ? 1 : 0 }} />)}
+                {poses.map((p, i) => <Img key={p.file} src={p.file} style={{ ...full, opacity: poseIdx === i ? 1 : 0 }} />)}
                 {MOUTH_SPRITES.map((name, i) => {
                     const sp = rig.sprites[name];
                     if (!sp) return null;
@@ -207,9 +225,9 @@ const BeatPunch: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 };
 
 // No animation: the photo just sits there.
-const Still: React.FC<{ src: string | null }> = ({ src }) => (
+const Still: React.FC<{ src: string | null; framing?: PhotoFraming }> = ({ src, framing }) => (
     <AbsoluteFill style={{ overflow: "hidden", background: "#000" }}>
-        {src ? <Img src={src} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <Backdrop src={null} />}
+        {src ? <Img src={src} style={frameImgStyle(framing)} /> : <Backdrop src={null} />}
     </AbsoluteFill>
 );
 
@@ -237,7 +255,7 @@ const Captions: React.FC<{ captions: Caption[]; emphasis: Set<string> }> = ({ ca
 };
 
 // ───────────────────────── Composition ─────────────────────────
-export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, audioUrl, captions, willyClip, mouth, rig }) => {
+export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, photoFraming, audioUrl, captions, willyClip, mouth, rig }) => {
     const { fps } = useVideoConfig();
     const emphasis = React.useMemo(() => {
         const set = new Set<string>();
@@ -252,15 +270,17 @@ export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, audioUrl, cap
             {beats.map((b, i) => {
                 const from = Math.round(b.start * fps);
                 const dur = Math.max(1, Math.round(b.end * fps) - from);
+                const pIdx = b.photo !== null && b.photo !== undefined && photos[b.photo] ? b.photo : photos.length ? i % photos.length : -1;
                 const photo = b.photo !== null && b.photo !== undefined ? photos[b.photo] || null : null;
-                const bg = photo || photos[i % Math.max(1, photos.length)] || null;
+                const bg = photo || (pIdx >= 0 ? photos[pIdx] : null);
+                const framing = pIdx >= 0 ? photoFraming?.[pIdx] || DEFAULT_FRAME : DEFAULT_FRAME;
                 let content: React.ReactNode;
                 const still = !b.willy && b.visual === "none";
-                if (b.willy) content = rig && mouth && mouth.length ? <WillyRig rig={rig} mood={b.mood} mouth={mouth} from={from} dur={dur} seed={i} /> : <Willy src={willyClip} dur={dur} />;
-                else if (still) content = <Still src={bg} />;
+                if (b.willy) content = rig ? <WillyRig rig={rig} mood={b.mood} mouth={mouth || []} from={from} dur={dur} seed={i} /> : <Willy src={willyClip} dur={dur} />;
+                else if (still) content = <Still src={bg} framing={framing} />;
                 else if (b.visual === "clipping") content = <Clipping src={photo} bg={bg} />;
-                else if (b.visual === "impact" || b.visual === "big_number" || b.visual === "counter_bars") content = <Impact src={bg} callout={b.callout} />;
-                else content = <PhotoZoom src={bg} callout={b.callout} seed={i} dur={dur} />;
+                else if (b.visual === "impact" || b.visual === "big_number" || b.visual === "counter_bars") content = <Impact src={bg} framing={framing} callout={b.callout} />;
+                else content = <PhotoZoom src={bg} framing={framing} callout={b.callout} seed={i} dur={dur} />;
                 return (
                     <Sequence key={`${b.id}-${i}`} from={from} durationInFrames={dur}>
                         {still ? content : <BeatPunch>{content}</BeatPunch>}
@@ -269,7 +289,6 @@ export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, audioUrl, cap
             })}
 
             <Captions captions={captions} emphasis={emphasis} />
-            <Img src="/wtf-logo-transparent.png" style={{ position: "absolute", top: 70, right: 60, width: 150, opacity: 0.92 }} />
             {audioUrl ? <Audio src={audioUrl} /> : null}
         </AbsoluteFill>
     );

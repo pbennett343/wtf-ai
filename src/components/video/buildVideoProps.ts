@@ -1,9 +1,9 @@
-import type { Caption, VideoBeat, WtfVideoProps } from "./WtfVideo";
+import type { Caption, PhotoFraming, VideoBeat, WtfVideoProps } from "./WtfVideo";
 import { MOODS, RIG } from "./rig";
 
 // words that read as a round "O" mouth
 const O_RE = /(oo|ou|ow|oh|\b(no|so|go|who|whoa|two|do|you|to)\b)/i;
-const AUTO_MOODS = ["shocked", "skeptical", "smug", "sideeye", "neutral"];
+const AUTO_MOODS = ["shocked", "leanin", "skeptical", "point", "explain", "mindblown", "smug", "laugh", "notes", "count", "sideeye"];
 
 const TAIL = 0.6; // seconds of breathing room after the last word
 
@@ -14,6 +14,7 @@ export function buildVideoProps(
     script: any,
     narration: { captions: Caption[]; duration: number; audioUrl?: string | null; beatTimes?: { start: number; end: number }[]; mouth?: number[] },
     photos: string[],
+    photoFraming?: PhotoFraming[],
     willyClip = "/mascot/clips/willy_talking.mp4",
 ): { props: WtfVideoProps; durationInFrames: number } {
     const beats: any[] = (script?.beats || []).filter((b: any) => String(b?.line || "").trim());
@@ -63,6 +64,7 @@ export function buildVideoProps(
         props: {
             beats: vBeats,
             photos,
+            photoFraming,
             audioUrl: narration.audioUrl || null,
             captions: narration.captions || [],
             hookText: String(script?.hookText || ""),
