@@ -305,6 +305,7 @@ export default function Home() {
     const [scriptError, setScriptError] = useState('');
     const [showFullScript, setShowFullScript] = useState(false);
     const [scriptLength, setScriptLength] = useState<'short' | 'standard' | 'long'>('standard');
+    const [includeWilly, setIncludeWilly] = useState(false); // Willy T on-screen cameos: off until real lip-sync
     const [willyVoice, setWillyVoice] = useState('Charon');
     const [isTestingVoice, setIsTestingVoice] = useState(false);
     const [audioProgress, setAudioProgress] = useState('');
@@ -3017,7 +3018,7 @@ export default function Home() {
                                     <div className="grid grid-cols-3 gap-2">
                                         {([
                                             { k: 'short', t: '~30s', s: 'Reels / Shorts' },
-                                            { k: 'standard', t: '60-90s', s: 'TikTok payouts' },
+                                            { k: 'standard', t: '~61s', s: 'TikTok payouts' },
                                             { k: 'long', t: '5+ min', s: 'Top 10 countdown' },
                                         ] as const).map((o) => (
                                             <button
@@ -3032,6 +3033,15 @@ export default function Home() {
                                         ))}
                                     </div>
                                 </div>
+
+                                {/* Willy T cameos switch */}
+                                <label className="flex items-center justify-between gap-3 rounded-lg p-3 cursor-pointer" style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }}>
+                                    <div>
+                                        <div className="text-xs font-black text-white">🎬 Willy T cameos</div>
+                                        <div className="text-[10px] text-white/50">{includeWilly ? 'Script cuts to Willy at his desk 1-2 times' : 'Off: Willy is voice only, no cuts to him'}</div>
+                                    </div>
+                                    <input type="checkbox" checked={includeWilly} onChange={(e) => setIncludeWilly(e.target.checked)} className="w-5 h-5 accent-[#b42434]" />
+                                </label>
 
                                 {/* Generate Button */}
                                 <button
@@ -3051,10 +3061,11 @@ export default function Home() {
                                                     images: scriptImages,
                                                     additionalNotes: scriptNotes,
                                                     length: scriptLength,
+                                                    willy: includeWilly,
                                                 }),
                                             });
                                             const data = await res.json();
-                                            if (data.script) setScriptResult(ensureWilly(data.script));
+                                            if (data.script) setScriptResult(includeWilly ? ensureWilly(data.script) : data.script);
                                             else setScriptError(data.error || 'Script generation failed');
                                         } catch (e: any) {
                                             setScriptError(e.message || 'Network error');
@@ -3076,17 +3087,18 @@ export default function Home() {
                                     <div className="space-y-4">
                                         {/* Header */}
                                         <div className="rounded-xl p-4 space-y-1" style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.crimson}40` }}>
+                                            {scriptResult.hookText && (
+                                                <div className="rounded-lg p-3 mb-2" style={{ background: '#FFD60A18', border: '1px solid #FFD60A55' }}>
+                                                    <div className="text-[9px] font-black tracking-wider" style={{ color: '#FFD60A' }}>SUGGESTED ON-SCREEN HOOK (add when posting){scriptResult.hookStyle ? ` · ${scriptResult.hookStyle}` : ''}</div>
+                                                    <div className="text-lg font-black text-white leading-tight">{scriptResult.hookText}</div>
+                                                </div>
+                                            )}
                                             <h3 className="font-black text-white text-base">{scriptResult.title}</h3>
                                             <p className="text-xs" style={{ color: BRAND.navyLight }}>{scriptResult.topic}</p>
                                             <div className="flex flex-wrap gap-2 pt-1">
                                                 <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded" style={{ background: BRAND.crimson + '30', color: BRAND.crimson }}>
-                                                    ~{scriptResult.estimatedSeconds || '?'}s · {scriptResult.beats?.length || 0} beats
+                                                    ~{Math.round((scriptResult.beats || []).reduce((n: number, b: any) => n + String(b.line || '').split(/\s+/).filter(Boolean).length, 0) / 155 * 60)}s · {scriptResult.beats?.length || 0} beats
                                                 </span>
-                                                {scriptResult.hookText && (
-                                                    <span className="inline-block text-[10px] font-black px-2 py-0.5 rounded" style={{ background: '#FFD60A22', color: '#FFD60A' }}>
-                                                        COVER TEXT (not in video): {scriptResult.hookText}{scriptResult.hookStyle ? ` (${scriptResult.hookStyle})` : ''}
-                                                    </span>
-                                                )}
                                             </div>
                                         </div>
 

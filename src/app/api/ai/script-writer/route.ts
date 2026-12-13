@@ -8,27 +8,27 @@ type LengthKey = "short" | "standard" | "long";
 const LENGTHS: Record<LengthKey, { label: string; seconds: string; words: string; beats: string; cameos: string; structure: string }> = {
     short: {
         label: "Short (~30s)",
-        seconds: "25-35 seconds",
-        words: "about 70-90 spoken words",
-        beats: "8-12 beats",
+        seconds: "about 30 seconds (25-35)",
+        words: "about 70-80 spoken words (Willy speaks ~155 words per minute)",
+        beats: "8-11 beats",
         cameos: "1",
-        structure: `Hook (0-2s) -> Retention bridge -> The stat + context -> Payoff -> Loop/comment trigger.`,
+        structure: `Hook: the craziest stat with its number -> the stat(s) word-for-word -> one line of context or reaction -> payoff -> closer that loops back into the opening line.`,
     },
     standard: {
-        label: "Standard (60-90s, TikTok payouts)",
-        seconds: "65-80 seconds (MUST be over 60 seconds)",
-        words: "about 180-220 spoken words",
-        beats: "18-26 beats",
-        cameos: "1-2",
-        structure: `Hook (0-2s) -> Retention bridge (2-8s) -> Context & foundation -> Midpoint re-hook (~30s, a second surprising number) -> Escalation -> Climax & core payoff -> Loop/comment trigger that flows back into the opening line.`,
+        label: "Standard (~61s, TikTok payouts)",
+        seconds: "about 61 seconds (58-65 ideal; never over 70 unless the stats truly need it)",
+        words: "about 150-160 spoken words TOTAL (Willy speaks ~155 words per minute). Count them: more words = over time",
+        beats: "14-18 beats",
+        cameos: "1",
+        structure: `Hook (0-2s): the craziest stat with its number -> why it's insane (2-8s) -> the other stats word-for-word with only the context needed to land them -> midpoint re-hook (~30s, the next most surprising number) -> payoff -> closer that loops back into the opening line.`,
     },
     long: {
         label: "Long (5+ min countdown)",
         seconds: "5 to 6 minutes (MUST be over 5 minutes)",
-        words: "about 800-900 spoken words",
+        words: "about 780-850 spoken words (Willy speaks ~155 words per minute)",
         beats: "70-95 beats",
         cameos: "3-5",
-        structure: `COUNTDOWN format ("Top 10 ..."). Hook (0-2s) teasing #1 without revealing it -> quick promise -> #10 down to #1, each item crazier than the last (ESCALATION / stair-stepping). Each item: name it, the number, why it's insane, a one-line Willy reaction. Re-hook every ~45s ("and it only gets crazier"). #1 is the payoff. End with a comment trigger.`,
+        structure: `COUNTDOWN format ("Top 10 ..."). Hook (0-2s) teasing #1 without revealing it -> #10 down to #1, each item crazier than the last (ESCALATION / stair-stepping). Each item: name it, the number, why it's insane, a one-line Willy reaction. Re-hook every ~45s ("and it only gets crazier"). #1 is the payoff. End with a comment trigger.`,
     },
 };
 
@@ -48,6 +48,7 @@ export async function POST(req: Request) {
     try {
         const body = await req.json();
         const { statsList, images, additionalNotes } = body;
+        const withWilly = body.willy === true; // GM switch: Willy T on-screen cameos (off until real lip-sync)
         const length: LengthKey = (["short", "standard", "long"].includes(body.length) ? body.length : "standard") as LengthKey;
         const L = LENGTHS[length];
         const photoCount = Array.isArray(images) ? images.length : 0;
@@ -75,18 +76,28 @@ The user writes each stat very carefully; the exact wording is what makes it acc
 - Target: ${L.seconds}, ${L.words}, ${L.beats}.
 - Structure: ${L.structure}
 
+## NO FLUFF
+Every line must do one of these: state a fact, react in 5 words or less ("Read that again."), or bridge straight into the next fact. No general musings or scene-setting ("loyalty feels like a thing of the past", "in today's game..."), no repeating a stat in other words, no "let's dive in". Willy's personality comes through in HOW he says things, not in extra sentences.
+
 ## BEATS
 Break the script into beats of 2-4 seconds each (roughly 5-12 spoken words). Each beat is one visual moment. Mix visuals so attention keeps resetting.
 STRICT RULE: the ONLY text that ever appears in the video is the exact spoken captions. Never plan on-screen text, titles, labels, numbers or graphics with words. Visual types:
 - "photo_callout": slow zoom on one of the uploaded photos
 - "impact": a hard slam-zoom + shake on a photo, for the biggest number / most unbelievable moment (the number is spoken and shows in the captions)
 - "clipping": one of the uploaded images shown whole on a tilted card. REQUIRED for any line read from text in an uploaded image (that image's index in "photo")
-Willy T on-screen moments are RARE: set "willyAfter": true on only ${L.cameos} beat(s). On those beats the video cuts to Willy T at his desk saying that line (best right after the most unbelievable number, e.g. "Yeah. You heard me."). Keep those lines short. Match "willyMood" to the line from: "shocked" (hands behind head), "mindblown" (hand on forehead), "skeptical" (wide shrug), "leanin" (elbows on desk secret), "point" (pointing at camera/stat), "explain" (talking with hands), "count" (counting 1-2-3), "notes" (checking desk paper), "laugh" (cracking up), "smug" (confident smirk), "sideeye", "neutral". Vary them.
+${withWilly ? `Willy T on-screen moments are RARE: set "willyAfter": true on only ${L.cameos} beat(s). On those beats the video cuts to Willy T at his desk saying that line (best right after the most unbelievable number, e.g. "Yeah. You heard me."). Keep those lines short. Match "willyMood" to the line from: "shocked" (hands behind head), "mindblown" (hand on forehead), "skeptical" (wide shrug), "leanin" (elbows on desk secret), "point" (pointing at camera/stat), "explain" (talking with hands), "count" (counting 1-2-3), "notes" (checking desk paper), "laugh" (cracking up), "smug" (confident smirk), "sideeye", "neutral". Vary them.` : `Willy T is voice only in this video: set "willyAfter": false and "willyMood": null on every beat.`}
 
-## PACKAGING (the first 2 seconds are the thumbnail)
-- The hook MUST open a loop the brain needs closed: tease the anomaly, hold back the payoff.
-- Beat 1 is "photo_callout" on the strongest photo, unless its line is read from an image's text (then the screenshot rule applies).
-- "hookText": 2-4 word text for the post COVER image only (never shown inside the video), ALL CAPS. Pick ONE style:${HOOK_STYLES}
+## HOOK: THE FIRST 2 SECONDS DECIDE EVERYTHING
+Viewers decide to stay or swipe in the first 1-2 seconds. Rules:
+- FRONT-LOAD THE PAYOFF: beat 1 states the CRAZIEST stat (usually the first stat the user pasted or the first uploaded image) with its specific number or name, in 10 words or fewer. Specific beats vague: "First non-transfer Heisman winner in 5 years." beats "You won't believe this Heisman stat."
+- Then OPEN A LOOP: beat 2 makes them need the why/how ("And it's not even the craziest part." / "Here's why that's insane.") and hold the full explanation for later beats.
+- ZERO SETUP: never open with "So", "Here's", "Let's talk about", "Did you know", a greeting, or a question without a number.
+- Beats 1-4 are short (1.5-2.5s each) so the visuals cut fast early.
+- Beat 1 visual is "impact" on the strongest PHOTO (a player/action photo; if image 0 is a photo, use image 0). Not a screenshot card, even if the words come from a screenshot: the screenshot card comes in the next beat(s) when the stat is read in full.
+- The last line flows back into the first line so the video loops.
+
+## PACKAGING
+- "hookText": the ON-SCREEN HOOK the user adds on each platform when posting (top of screen for the first 2 seconds; never rendered by us). 2-6 words, ALL CAPS, must work with the beat-1 photo and line without repeating them word-for-word. Pick ONE style:${HOOK_STYLES}
 - "title": the post caption/title. Stack: specific proof (a real number/name) + open loop. No clickbait that the video doesn't pay off.
 
 ## PHOTOS
@@ -163,6 +174,11 @@ For each beat, list 1-2 "emphasis" words (exact words from the line) that should
             const parsed = JSON.parse(cleaned);
             if (!parsed.fullScript && Array.isArray(parsed.beats)) {
                 parsed.fullScript = parsed.beats.map((b: any) => b.line).filter(Boolean).join(" ");
+            }
+            if (Array.isArray(parsed.beats)) {
+                if (!withWilly) parsed.beats = parsed.beats.map((b: any) => ({ ...b, willyAfter: false, willyMood: null }));
+                // hook beat always opens with a hard-hitting photo (GM can still change it in the editor)
+                if (parsed.beats[0] && photoCount > 0) parsed.beats[0] = { ...parsed.beats[0], visual: "impact", willyAfter: false };
             }
             return NextResponse.json({ script: parsed });
         } catch {

@@ -88,12 +88,17 @@ export async function POST(req: Request) {
         const rawB64 = tts.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
         if (!rawB64) return NextResponse.json({ error: "No audio data returned from Gemini" }, { status: 500 });
 
-        // 3.8 returns a full WAV file (24kHz 16-bit mono); the app works with raw PCM, so strip the header.
+        // 3.8 returns a full WAV file (24kHz 16-bit mono) followed by ~7KB of C2PA "made by AI" metadata.
+        // Keep ONLY the audio samples (exact data-chunk length) or that metadata plays as a loud burst of static.
         let pcm = Buffer.from(rawB64, "base64");
         if (pcm.subarray(0, 4).toString() === "RIFF") {
             const d = pcm.indexOf("data", 12);
-            if (d > 0) pcm = pcm.subarray(d + 8);
+            if (d > 0) {
+                const size = pcm.readUInt32LE(d + 4);
+                pcm = pcm.subarray(d + 8, Math.min(pcm.length, d + 8 + size));
+            }
         }
+        if (pcm.length % 2) pcm = pcm.subarray(0, pcm.length - 1);
         const audioB64 = pcm.toString("base64");
         const duration = pcm.length / (SAMPLE_RATE * 2);
 
