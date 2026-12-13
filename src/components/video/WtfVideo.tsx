@@ -28,6 +28,8 @@ export type WtfVideoProps = {
     captions: Caption[];
     hookText: string; // kept for data only — never rendered
     willyClip: string;
+    mouth?: number[]; // lip-sync: mouth shape per video frame (0 closed .. 3 wide)
+    rig?: { base: string; mouths: string[] }; // Willy at the desk + mouth overlays (same size as base)
 };
 
 // ───────────────────────── Brand ─────────────────────────
@@ -165,6 +167,26 @@ const Willy: React.FC<{ src: string; dur: number }> = ({ src, dur }) => {
     );
 };
 
+// Lip-synced Willy: still desk frame + mouth shape picked from the voice loudness at this exact frame.
+const WillyRig: React.FC<{ rig: { base: string; mouths: string[] }; mouth: number[]; from: number; dur: number }> = ({ rig, mouth, from, dur }) => {
+    const frame = useCurrentFrame();
+    const s = spring({ frame, fps: FPS, config: { damping: 14 } });
+    const target = frame > dur / 2 ? 1.18 : 1.04;
+    const breathe = Math.sin(((from + frame) / FPS) * Math.PI * 0.8) * 0.006;
+    const scale = interpolate(s, [0, 1], [1.3, target]) + breathe;
+    const bob = Math.sin(((from + frame) / FPS) * Math.PI * 1.3) * 3;
+    const level = mouth[from + frame] ?? 0;
+    const layer = { position: "absolute" as const, inset: 0, width: "100%", height: "100%", objectFit: "cover" as const };
+    return (
+        <AbsoluteFill style={{ background: "#000", overflow: "hidden" }}>
+            <AbsoluteFill style={{ transform: `translateY(${bob}px) scale(${scale})`, transformOrigin: "50% 35%" }}>
+                <Img src={rig.base} style={layer} />
+                {rig.mouths.map((m, i) => (m ? <Img key={i} src={m} style={{ ...layer, opacity: level === i ? 1 : 0 }} /> : null))}
+            </AbsoluteFill>
+        </AbsoluteFill>
+    );
+};
+
 const BeatPunch: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const frame = useCurrentFrame();
     const scale = interpolate(frame, [0, 5], [1.08, 1], clamp);
@@ -202,7 +224,7 @@ const Captions: React.FC<{ captions: Caption[]; emphasis: Set<string> }> = ({ ca
 };
 
 // ───────────────────────── Composition ─────────────────────────
-export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, audioUrl, captions, willyClip }) => {
+export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, audioUrl, captions, willyClip, mouth, rig }) => {
     const { fps } = useVideoConfig();
     const emphasis = React.useMemo(() => {
         const set = new Set<string>();
@@ -221,7 +243,7 @@ export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, audioUrl, cap
                 const bg = photo || photos[i % Math.max(1, photos.length)] || null;
                 let content: React.ReactNode;
                 const still = !b.willy && b.visual === "none";
-                if (b.willy) content = <Willy src={willyClip} dur={dur} />;
+                if (b.willy) content = rig && mouth && mouth.length ? <WillyRig rig={rig} mouth={mouth} from={from} dur={dur} /> : <Willy src={willyClip} dur={dur} />;
                 else if (still) content = <Still src={bg} />;
                 else if (b.visual === "clipping") content = <Clipping src={photo} bg={bg} />;
                 else if (b.visual === "impact" || b.visual === "big_number" || b.visual === "counter_bars") content = <Impact src={bg} callout={b.callout} />;

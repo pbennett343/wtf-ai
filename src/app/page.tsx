@@ -180,6 +180,40 @@ const timeCaptions = (line: string, start: number, speech: number) => {
     });
 };
 
+// Lip-sync: loudness of the voice per video frame (30fps) -> mouth shape 0 closed, 1 small, 2 mid, 3 wide.
+const mouthLevels = (parts: Uint8Array[]) => {
+    const total = parts.reduce((n, p) => n + p.length, 0);
+    const all = new Uint8Array(total);
+    let pos = 0;
+    parts.forEach((p) => { all.set(p, pos); pos += p.length; });
+    const s = new Int16Array(all.buffer, 0, Math.floor(total / 2));
+    const per = SR / 30;
+    const n = Math.ceil(s.length / per);
+    const rms: number[] = [];
+    for (let f = 0; f < n; f++) {
+        let sum = 0;
+        const a = Math.floor(f * per);
+        const b = Math.min(s.length, Math.floor((f + 1) * per));
+        for (let i = a; i < b; i++) sum += (s[i] / 32768) * (s[i] / 32768);
+        rms.push(Math.sqrt(sum / Math.max(1, b - a)));
+    }
+    const loud = rms.filter((r) => r > 0.01).sort((x, y) => x - y);
+    const ref = loud.length ? loud[Math.floor(loud.length * 0.95)] : 1;
+    const raw = rms.map((r) => {
+        const v = r / (ref || 1);
+        return v < 0.12 ? 0 : v < 0.35 ? 1 : v < 0.6 ? 2 : 3;
+    });
+    // mouth leads the sound by 1 frame (classic animation trick) and holds each shape >= 2 frames
+    const out: number[] = [];
+    for (let f = 0; f < raw.length; f++) {
+        const want = raw[Math.min(raw.length - 1, f + 1)];
+        const prev = out[f - 1] ?? 0;
+        const prev2 = out[f - 2] ?? 0;
+        out.push(prev !== prev2 ? prev : want);
+    }
+    return out;
+};
+
 const MLB_TEAMS = [
     { abbr: "ari", name: "D-backs" },
     { abbr: "atl", name: "Braves" },
@@ -232,7 +266,7 @@ export default function Home() {
     const [willyVoice, setWillyVoice] = useState('Charon');
     const [isTestingVoice, setIsTestingVoice] = useState(false);
     const [audioProgress, setAudioProgress] = useState('');
-    const [narration, setNarration] = useState<{ captions: { text: string; start: number; end: number }[]; duration: number; timingSource: string; audioUrl?: string | null; beatTimes?: { start: number; end: number }[] } | null>(null);
+    const [narration, setNarration] = useState<{ captions: { text: string; start: number; end: number }[]; duration: number; timingSource: string; audioUrl?: string | null; beatTimes?: { start: number; end: number }[]; mouth?: number[] } | null>(null);
     const [showVideo, setShowVideo] = useState(false);
     const [exportPct, setExportPct] = useState<number | null>(null);
     const updateBeat = (id: number, patch: any) =>
@@ -291,7 +325,7 @@ export default function Home() {
             parts.push(pcm[k], gapBytes);
             t += dur + GAP;
         });
-        return { blob: makeWav(parts), captions, duration: t, beatTimes, timingSource: 'per-beat' };
+        return { blob: makeWav(parts), captions, duration: t, beatTimes, mouth: mouthLevels(parts), timingSource: 'per-beat' };
     };
 
     // Matchup Overlay State
@@ -3120,7 +3154,7 @@ export default function Home() {
                                                 setIsGeneratingAudio(true);
                                                 try {
                                                     const r = await narrateBeats(scriptResult.beats, (i, n) => setAudioProgress(`VOICING ${i}/${n}...`));
-                                                    setNarration({ captions: r.captions, duration: r.duration, timingSource: r.timingSource, audioUrl: URL.createObjectURL(r.blob), beatTimes: r.beatTimes });
+                                                    setNarration({ captions: r.captions, duration: r.duration, timingSource: r.timingSource, audioUrl: URL.createObjectURL(r.blob), beatTimes: r.beatTimes, mouth: r.mouth });
                                                     downloadBlob(r.blob, `wtf_willy_${slug(scriptResult.title)}.wav`);
                                                 } catch (e: any) {
                                                     alert('Audio export failed: ' + (e.message || e));
@@ -3156,7 +3190,7 @@ export default function Home() {
                                                 setIsGeneratingAudio(true);
                                                 try {
                                                     const r = await narrateBeats(scriptResult.beats, (i, n) => setAudioProgress(`VOICING ${i}/${n}...`));
-                                                    setNarration({ captions: r.captions, duration: r.duration, timingSource: r.timingSource, audioUrl: URL.createObjectURL(r.blob), beatTimes: r.beatTimes });
+                                                    setNarration({ captions: r.captions, duration: r.duration, timingSource: r.timingSource, audioUrl: URL.createObjectURL(r.blob), beatTimes: r.beatTimes, mouth: r.mouth });
                                                     setShowVideo(true);
                                                 } catch (e: any) {
                                                     alert('Make video failed: ' + (e.message || e));

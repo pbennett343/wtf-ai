@@ -7,7 +7,7 @@ const TAIL = 0.6; // seconds of breathing room after the last word
 // proportionally into the caption word timeline.
 export function buildVideoProps(
     script: any,
-    narration: { captions: Caption[]; duration: number; audioUrl?: string | null; beatTimes?: { start: number; end: number }[] },
+    narration: { captions: Caption[]; duration: number; audioUrl?: string | null; beatTimes?: { start: number; end: number }[]; mouth?: number[] },
     photos: string[],
     willyClip = "/mascot/clips/willy_talking.mp4",
 ): { props: WtfVideoProps; durationInFrames: number } {
@@ -60,6 +60,8 @@ export function buildVideoProps(
             captions: narration.captions || [],
             hookText: String(script?.hookText || ""),
             willyClip,
+            mouth: narration.mouth || [],
+            rig: { base: "/mascot/rig/base.jpg", mouths: ["", "/mascot/rig/mouth_1_small.png", "/mascot/rig/mouth_2_mid.png", "/mascot/rig/mouth_3_wide.png"] },
         },
         durationInFrames: Math.ceil(Math.max(end, vBeats.length ? vBeats[vBeats.length - 1].end : end) * 30),
     };

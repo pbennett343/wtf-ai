@@ -56,6 +56,9 @@ export async function exportMp4(props: WtfVideoProps, durationInFrames: number, 
     await ensureFont();
     const photoImgs = await Promise.all(props.photos.map((p) => loadImg(p)));
     const logo = await loadImg("/wtf-logo-transparent.png");
+    const useRig = !!(props.rig && props.mouth && props.mouth.length);
+    const rigBase = useRig ? await loadImg(props.rig!.base) : null;
+    const rigMouths = useRig ? await Promise.all(props.rig!.mouths.map((m) => (m ? loadImg(m) : Promise.resolve(null)))) : [];
 
     const willy = document.createElement("video");
     willy.src = props.willyClip;
@@ -117,7 +120,16 @@ export async function exportMp4(props: WtfVideoProps, durationInFrames: number, 
         ctx.scale(punch, punch);
         ctx.translate(-W / 2, -H / 2);
 
-        if (b.willy) {
+        if (b.willy && useRig && rigBase) {
+            const s = spring({ frame: f, fps: FPS, config: { damping: 14 } });
+            const g = Math.round(b.start * FPS) + f; // global frame
+            const breathe = Math.sin((g / FPS) * Math.PI * 0.8) * 0.006;
+            const scale = interpolate(s, [0, 1], [1.3, f > dur / 2 ? 1.18 : 1.04]) + breathe;
+            const bob = Math.sin((g / FPS) * Math.PI * 1.3) * 3;
+            drawCover(ctx, rigBase, rigBase.naturalWidth, rigBase.naturalHeight, scale, 0, bob, 0.35);
+            const m = rigMouths[props.mouth![g] ?? 0];
+            if (m) drawCover(ctx, m, m.naturalWidth, m.naturalHeight, scale, 0, bob, 0.35);
+        } else if (b.willy) {
             const s = spring({ frame: f, fps: FPS, config: { damping: 14 } });
             const scale = interpolate(s, [0, 1], [1.3, f > dur / 2 ? 1.18 : 1.04]);
             if (willy.videoWidth) drawCover(ctx, willy, willy.videoWidth, willy.videoHeight, scale, 0, 0, 0.35);
@@ -216,7 +228,7 @@ export async function exportMp4(props: WtfVideoProps, durationInFrames: number, 
         if (i === -1) i = props.beats.length - 1;
         const b = props.beats[i];
         if (b) {
-            const wantWilly = !!b.willy;
+            const wantWilly = !!b.willy && !useRig;
             if (wantWilly && !willyPlaying) { willy.play().catch(() => undefined); willyPlaying = true; }
             if (!wantWilly && willyPlaying) { willy.pause(); willyPlaying = false; }
             const from = Math.round(b.start * FPS);
