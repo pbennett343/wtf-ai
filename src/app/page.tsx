@@ -305,7 +305,7 @@ export default function Home() {
     const [scriptResult, setScriptResult] = useState<any>(null);
     const [scriptError, setScriptError] = useState('');
     const [showFullScript, setShowFullScript] = useState(false);
-    const [scriptLength, setScriptLength] = useState<'short' | 'standard' | 'long'>('standard');
+    const [scriptLength, setScriptLength] = useState<string>('s60');
     const [includeWilly, setIncludeWilly] = useState(false); // Willy T on-screen cameos: off until real lip-sync
     // Willy Narrates (default): Omni video of Willy reads the whole script; layouts switch photo / split / willy per beat.
     const [videoMode, setVideoMode] = useState<'willy' | 'classic'>('willy');
@@ -3036,23 +3036,31 @@ export default function Home() {
                                 {/* Video Length */}
                                 <div className="space-y-1">
                                     <label className="text-[10px] uppercase font-bold text-white/40 tracking-wider">Video Length</label>
-                                    <div className="grid grid-cols-3 gap-2">
+                                    <div className="grid grid-cols-5 gap-1.5">
                                         {([
-                                            { k: 'short', t: '~30s', s: 'Reels / Shorts' },
-                                            { k: 'standard', t: '~61s', s: 'TikTok payouts' },
-                                            { k: 'long', t: '5+ min', s: 'Top 10 countdown' },
+                                            { k: 's10', t: '10s', c: '$0.70', w: '~1 min' },
+                                            { k: 's20', t: '20s', c: '$1.40', w: '~2 min' },
+                                            { k: 's30', t: '30s', c: '$2.10', w: '~2 min' },
+                                            { k: 's40', t: '40s', c: '$2.80', w: '~3 min' },
+                                            { k: 's60', t: '61s', c: '$4.50', w: '~5 min' },
+                                            { k: 's70', t: '70s', c: '$5.20', w: '~5 min' },
+                                            { k: 's90', t: '90s', c: '$6.70', w: '~7 min' },
+                                            { k: 's120', t: '2 min', c: '$9', w: '~10 min' },
+                                            { k: 'm2_5', t: '2-5 min', c: '$9-21', w: '10-25 min' },
+                                            { k: 'm5plus', t: '5+ min', c: '$21+', w: '25+ min' },
                                         ] as const).map((o) => (
                                             <button
                                                 key={o.k}
                                                 onClick={() => setScriptLength(o.k)}
-                                                className="rounded-lg p-2 text-center transition-all"
+                                                className="rounded-lg p-1.5 text-center transition-all"
                                                 style={{ background: scriptLength === o.k ? BRAND.crimson : BRAND.navyDark, border: `1px solid ${scriptLength === o.k ? BRAND.crimson : BRAND.navyLight + '40'}` }}
                                             >
                                                 <div className="text-xs font-black text-white">{o.t}</div>
-                                                <div className="text-[9px] text-white/60">{o.s}</div>
+                                                {videoMode === 'willy' && <div className="text-[8px] text-white/60 leading-tight">{o.c} · {o.w}</div>}
                                             </button>
                                         ))}
                                     </div>
+                                    {videoMode === 'willy' && <p className="text-[9px] text-white/40">Willy cost + wait to generate. Keep the tab open while he generates. Edits after that are free.</p>}
                                 </div>
 
                                 {/* Video style */}
@@ -3141,7 +3149,7 @@ export default function Home() {
                                             <p className="text-xs" style={{ color: BRAND.navyLight }}>{scriptResult.topic}</p>
                                             <div className="flex flex-wrap gap-2 pt-1">
                                                 <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded" style={{ background: BRAND.crimson + '30', color: BRAND.crimson }}>
-                                                    ~{Math.round((scriptResult.beats || []).reduce((n: number, b: any) => n + String(b.line || '').split(/\s+/).filter(Boolean).length, 0) / 155 * 60)}s · {scriptResult.beats?.length || 0} beats
+                                                    ~{Math.round((scriptResult.beats || []).reduce((n: number, b: any) => n + String(b.line || '').split(/\s+/).filter(Boolean).length, 0) / 145 * 60)}s · {scriptResult.beats?.length || 0} beats
                                                 </span>
                                             </div>
                                         </div>

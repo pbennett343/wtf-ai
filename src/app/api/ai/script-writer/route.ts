@@ -3,33 +3,38 @@ import { NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-type LengthKey = "short" | "standard" | "long";
-
-const LENGTHS: Record<LengthKey, { label: string; seconds: string; words: string; beats: string; cameos: string; structure: string }> = {
-    short: {
-        label: "Short (~30s)",
-        seconds: "about 30 seconds (25-35)",
-        words: "about 70-80 spoken words (Willy speaks ~155 words per minute)",
-        beats: "8-11 beats",
-        cameos: "1",
-        structure: `Hook: the craziest stat with its number -> the stat(s) word-for-word -> one line of context or reaction -> payoff -> closer that loops back into the opening line.`,
-    },
-    standard: {
-        label: "Standard (~61s, TikTok payouts)",
-        seconds: "about 61 seconds (58-65 ideal; never over 70 unless the stats truly need it)",
-        words: "about 150-160 spoken words TOTAL (Willy speaks ~155 words per minute). Count them: more words = over time",
-        beats: "14-18 beats",
-        cameos: "1",
-        structure: `Hook (0-2s): the craziest stat with its number -> why it's insane (2-8s) -> the other stats word-for-word with only the context needed to land them -> midpoint re-hook (~30s, the next most surprising number) -> payoff -> closer that loops back into the opening line.`,
-    },
-    long: {
-        label: "Long (5+ min countdown)",
-        seconds: "5 to 6 minutes (MUST be over 5 minutes)",
-        words: "about 780-850 spoken words (Willy speaks ~155 words per minute)",
-        beats: "70-95 beats",
-        cameos: "3-5",
-        structure: `COUNTDOWN format ("Top 10 ..."). Hook (0-2s) teasing #1 without revealing it -> #10 down to #1, each item crazier than the last (ESCALATION / stair-stepping). Each item: name it, the number, why it's insane, a one-line Willy reaction. Re-hook every ~45s ("and it only gets crazier"). #1 is the payoff. End with a comment trigger.`,
-    },
+// Video lengths (GM, Dec 13). Willy speaks ~2.4 words/second (~145 wpm). Willy Narrates parts are <=10s each.
+type LengthKey = "s10" | "s20" | "s30" | "s40" | "s60" | "s70" | "s90" | "s120" | "m2_5" | "m5plus";
+const LEN: Record<LengthKey, { label: string; min: number; max: number }> = {
+    s10: { label: "10 seconds", min: 8, max: 12 },
+    s20: { label: "20 seconds", min: 18, max: 22 },
+    s30: { label: "30 seconds", min: 28, max: 32 },
+    s40: { label: "40 seconds", min: 38, max: 43 },
+    s60: { label: "~61 seconds (TikTok payouts)", min: 58, max: 64 },
+    s70: { label: "70 seconds", min: 68, max: 73 },
+    s90: { label: "90 seconds", min: 87, max: 93 },
+    s120: { label: "2 minutes", min: 115, max: 125 },
+    m2_5: { label: "2 to 5 minutes", min: 150, max: 300 },
+    m5plus: { label: "5+ minutes", min: 300, max: 360 },
+};
+const OLD_KEYS: Record<string, LengthKey> = { short: "s30", standard: "s60", long: "m5plus" };
+const lengthSpec = (k: LengthKey) => {
+    const { label, min, max } = LEN[k];
+    const countdown = min >= 150;
+    const tiny = max <= 22;
+    return {
+        label,
+        countdown,
+        seconds: `${min}-${max} seconds${min >= 58 && min < 150 ? " (never go over the top of this range)" : ""}`,
+        words: `about ${Math.round(min * 2.4)}-${Math.round(max * 2.4)} spoken words TOTAL (Willy speaks ~145 words per minute). Count them: more words = over time`,
+        beats: `${Math.max(3, Math.round(min / 3.5))}-${Math.max(4, Math.round(max / 3))} beats`,
+        cameos: max <= 32 ? "1" : max <= 125 ? "1-2" : "3-5",
+        structure: tiny
+            ? `Hook: the craziest stat with its number -> one line that lands it -> a short loop line back to the start.`
+            : countdown
+                ? `COUNTDOWN format ("Top 10 ..."). Hook (0-2s) teasing #1 without revealing it -> #10 down to #1, each item crazier than the last (ESCALATION / stair-stepping). Each item: name it, the number, why it's insane, a one-line Willy reaction. Re-hook every ~45s ("and it only gets crazier"). #1 is the payoff. End with a comment trigger.`
+                : `Hook (0-2s): the craziest stat with its number -> why it's insane (2-8s) -> the other stats word-for-word with only the context needed to land them -> ${max >= 40 ? "midpoint re-hook (the next most surprising number) -> " : ""}payoff -> closer that loops back into the opening line.`,
+    };
 };
 
 const HOOK_STYLES = `
@@ -50,8 +55,8 @@ export async function POST(req: Request) {
         const { statsList, images, additionalNotes } = body;
         const withWilly = body.willy === true; // GM switch: Willy T on-screen cameos (off until real lip-sync)
         const willyMode = body.mode === "willy"; // Willy Narrates: Willy reads every line on camera; layout per beat
-        const length: LengthKey = (["short", "standard", "long"].includes(body.length) ? body.length : "standard") as LengthKey;
-        const L = LENGTHS[length];
+        const length: LengthKey = (body.length in LEN ? body.length : OLD_KEYS[body.length] || "s60") as LengthKey;
+        const L = lengthSpec(length);
         const photoCount = Array.isArray(images) ? images.length : 0;
 
         if (!statsList && photoCount === 0) {
@@ -166,7 +171,7 @@ For each beat, list 1-2 "emphasis" words (exact words from the line) that should
                 contents: [{ role: "user", parts }],
                 generationConfig: {
                     responseMimeType: "application/json",
-                    thinkingConfig: { thinkingLevel: length === "long" ? "low" : "medium" },
+                    thinkingConfig: { thinkingLevel: L.countdown ? "low" : "medium" },
                     maxOutputTokens: 65536,
                 },
             }),
