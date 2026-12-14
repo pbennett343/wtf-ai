@@ -3517,8 +3517,8 @@ export default function Home() {
 
             {/* WILLY T VIDEO PREVIEW (modal) */}
             {showVideo && scriptResult && (videoMode === 'willy' ? !!willyResult : !!narration?.audioUrl) && (
-                <div className="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center p-4" onClick={() => { if (exportPct === null) setShowVideo(false); }}>
-                    <div style={{ width: 'min(440px, calc(82vh * 9 / 16))' }} onClick={(e) => e.stopPropagation()}>
+                <div className="fixed inset-0 z-[100] bg-black/90 flex items-start justify-center p-4 overflow-y-auto" onClick={() => { if (exportPct === null) setShowVideo(false); }}>
+                    <div className="my-auto py-2" style={{ width: 'min(400px, calc(68vh * 9 / 16))' }} onClick={(e) => e.stopPropagation()}>
                         <div className="flex justify-between items-center mb-2">
                             <span className="text-xs font-black text-white tracking-wider">WILLY T VIDEO PREVIEW</span>
                             <button onClick={() => setShowVideo(false)} className="text-white text-xs font-black px-3 py-1 rounded" style={{ background: BRAND.crimson }}>CLOSE</button>
@@ -3581,8 +3581,8 @@ export default function Home() {
                         </button>
                         <p className="text-[10px] text-white/50 mt-2 text-center">Change photos / layout / transition on each beat, then reopen: free, Willy is not regenerated. The MP4 is built frame by frame (a 60s video takes ~1-3 min).</p>
                         {videoMode === 'willy' && willyResult && (
-                            <div className="mt-3 rounded-xl p-2 space-y-1 max-h-40 overflow-y-auto" style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }}>
-                                <div className="text-[10px] font-black text-white/60 tracking-wider">WILLY PARTS (redo one if he misreads a word, ~$0.85 each)</div>
+                            <div className="mt-3 rounded-xl p-2 space-y-1" style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }}>
+                                <div className="text-[10px] font-black text-white/60 tracking-wider">WILLY PARTS (redo one if he misreads a word, ~$0.70 each)</div>
                                 {willyResult.chunks.map((c) => (
                                     <div key={c.idx} className="flex items-center gap-2">
                                         <span className="flex-1 text-[10px] text-white/80 truncate">{c.idx + 1}. {c.text}</span>

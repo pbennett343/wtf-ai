@@ -1,5 +1,7 @@
 import React from "react";
-import { AbsoluteFill, Audio, Easing, Img, Sequence, Video, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, Easing, Img, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+// @remotion/media tags: required by the frame-by-frame export (the old HTML5 <Audio>/<Video> are not supported there).
+import { Audio, Video } from "@remotion/media";
 import { MOUTH_SPRITES, type Rig } from "./rig";
 
 // RULE (GM, Dec 12 2026): NO text on screen except the exact script captions, at their timing.
@@ -190,7 +192,7 @@ const Willy: React.FC<{ src: string; dur: number }> = ({ src, dur }) => {
     const scale = interpolate(s, [0, 1], [1.3, target]);
     return (
         <AbsoluteFill style={{ background: "#000", overflow: "hidden" }}>
-            <Video src={src} muted loop style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${scale})`, transformOrigin: "50% 35%" }} />
+            <Video src={src} muted style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${scale})`, transformOrigin: "50% 35%" }} />
         </AbsoluteFill>
     );
 };
@@ -249,7 +251,7 @@ const WillyVideo: React.FC<{ track: Track; beatStart: number; style: React.CSSPr
     const { fps } = useVideoConfig();
     const seg = segAt(track, beatStart);
     if (!seg) return null;
-    return <Video src={seg.src} muted startFrom={Math.max(0, Math.round((seg.from + (beatStart - seg.start)) * fps))} style={style} />;
+    return <Video src={seg.src} muted trimBefore={Math.max(0, Math.round((seg.from + (beatStart - seg.start)) * fps))} style={style} />;
 };
 
 // Full-screen Willy with a slow push-in; every other Willy beat starts punched in (creator-style jump cut).
@@ -387,7 +389,7 @@ export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, photoFraming,
             {willyTrack
                 ? willyTrack.segments.map((s, i) => (
                     <Sequence key={`wa-${i}`} from={Math.round(s.start * fps)} durationInFrames={Math.max(1, Math.round((s.to - s.from) * fps))}>
-                        <Audio src={s.src} startFrom={Math.round(s.from * fps)} />
+                        <Audio src={s.src} trimBefore={Math.round(s.from * fps)} />
                     </Sequence>
                 ))
                 : audioUrl ? <Audio src={audioUrl} /> : null}
