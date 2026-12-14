@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { buildVideoProps } from "@/components/video/buildVideoProps";
 import type { PhotoFraming } from "@/components/video/WtfVideo";
 import { makeWillyTrack, type WillyResult } from "@/components/video/willy";
+import { writeScript } from "@/lib/scriptWriter";
 import ChartRenderer from "@/components/ChartRenderer";
 import {
     Type,
@@ -3097,19 +3098,15 @@ export default function Home() {
                                         setScriptResult(null);
                                         setShowFullScript(false);
                                         try {
-                                            const res = await fetch('/api/ai/script-writer', {
-                                                method: 'POST',
-                                                headers: { 'Content-Type': 'application/json' },
-                                                body: JSON.stringify({
-                                                    statsList: scriptStatsList,
-                                                    images: scriptImages,
-                                                    additionalNotes: scriptNotes,
-                                                    length: scriptLength,
-                                                    willy: videoMode === 'classic' && includeWilly,
-                                                    mode: videoMode,
-                                                }),
-                                            });
-                                            const data = await res.json();
+                                            // Browser calls Gemini directly: long scripts take longer than Vercel's 60s limit.
+                                            const data = await writeScript({
+                                                statsList: scriptStatsList,
+                                                images: scriptImages,
+                                                additionalNotes: scriptNotes,
+                                                length: scriptLength,
+                                                willy: videoMode === 'classic' && includeWilly,
+                                                mode: videoMode,
+                                            }, process.env.NEXT_PUBLIC_GEMINI_API_KEY || '');
                                             if (data.script) setScriptResult(videoMode === 'classic' && includeWilly ? ensureWilly(data.script) : data.script);
                                             else setScriptError(data.error || 'Script generation failed');
                                         } catch (e: any) {
