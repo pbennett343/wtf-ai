@@ -19,6 +19,8 @@ export type VideoBeat = {
     mood: string; // Willy T expression: neutral | shocked | skeptical | smug | sideeye
     start: number; // seconds
     end: number; // seconds
+    layout?: string; // Willy Narrates: photo | split | willy
+    transition?: string; // cut | zoom | whip
 };
 
 export type PhotoFraming = { x: number; y: number; zoom: number };
@@ -35,6 +37,7 @@ export type WtfVideoProps = {
     willyClip: string;
     mouth?: number[]; // lip-sync: mouth shape per video frame (0 closed, 1 small, 2 mid, 3 wide, 4 o)
     rig?: Rig; // Willy T expression poses (mouth erased) + mouth sprites
+    willyTrack?: { segments: { src: string; from: number; to: number; start: number }[]; duration: number }; // Willy Narrates (Omni video + voice)
 };
 
 const DEFAULT_FRAME: PhotoFraming = { x: 50, y: 0, zoom: 1 };
@@ -218,12 +221,6 @@ const WillyRig: React.FC<{ rig: Rig; mood: string; mouth: number[]; from: number
     );
 };
 
-const BeatPunch: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-    const frame = useCurrentFrame();
-    const scale = interpolate(frame, [0, 5], [1.08, 1], clamp);
-    return <AbsoluteFill style={{ transform: `scale(${scale})` }}>{children}</AbsoluteFill>;
-};
-
 // No animation: the photo just sits there.
 const Still: React.FC<{ src: string | null; framing?: PhotoFraming }> = ({ src, framing }) => (
     <AbsoluteFill style={{ overflow: "hidden", background: "#000" }}>
@@ -231,8 +228,89 @@ const Still: React.FC<{ src: string | null; framing?: PhotoFraming }> = ({ src, 
     </AbsoluteFill>
 );
 
+// ───────────────────────── Willy Narrates layouts ─────────────────────────
+// GM (Dec 13): switch between full-screen photo, full-screen Willy at the desk, and a 53/47 split
+// (photo top, 6px white line, Willy bottom, zoomed out so his whole head shows). Willy's voice never stops.
+export const SPLIT = { topH: 1018, line: 6, botY: 1024, botH: 896 };
+// Willy video (720x1280) crop for the bottom panel: rows 170..990 scaled to the panel height, centered.
+export const WILLY_CROP = { y: 170, h: 820 };
+const STUDIO_BG = "/mascot/frames/F_studio_desk_v5.jpg";
+type Track = NonNullable<WtfVideoProps["willyTrack"]>;
+const segAt = (track: Track, t: number) =>
+    track.segments.find((s) => t >= s.start - 0.001 && t < s.start + (s.to - s.from) - 0.001) || track.segments[track.segments.length - 1];
+
+// Willy video for one beat, synced to the global timeline (muted: his audio plays from the track).
+const WillyVideo: React.FC<{ track: Track; beatStart: number; style: React.CSSProperties }> = ({ track, beatStart, style }) => {
+    const { fps } = useVideoConfig();
+    const seg = segAt(track, beatStart);
+    if (!seg) return null;
+    return <Video src={seg.src} muted startFrom={Math.max(0, Math.round((seg.from + (beatStart - seg.start)) * fps))} style={style} />;
+};
+
+// Full-screen Willy with a slow push-in; every other Willy beat starts punched in (creator-style jump cut).
+const WillyFullLive: React.FC<{ track: Track; beatStart: number; dur: number; seed: number }> = ({ track, beatStart, dur, seed }) => {
+    const frame = useCurrentFrame();
+    const base = seed % 2 ? 1.1 : 1.0;
+    const scale = base + interpolate(frame, [0, Math.max(1, dur)], [0, 0.06], clamp);
+    return (
+        <AbsoluteFill style={{ background: "#000", overflow: "hidden" }}>
+            <AbsoluteFill style={{ transform: `scale(${scale})`, transformOrigin: "50% 35%" }}>
+                <WillyVideo track={track} beatStart={beatStart} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            </AbsoluteFill>
+        </AbsoluteFill>
+    );
+};
+
+// Top panel of the split: the photo/screenshot shown whole on a blurred copy of itself.
+const TopPanel: React.FC<{ src: string | null; visual: string; dur: number }> = ({ src, visual, dur }) => {
+    const frame = useCurrentFrame();
+    const impact = visual === "impact" || visual === "big_number" || visual === "counter_bars";
+    const s = spring({ frame, fps: FPS, config: { damping: 9, mass: 0.5 } });
+    const scale = impact ? interpolate(s, [0, 1], [1.25, 1]) : interpolate(frame, [0, Math.max(1, dur)], [1, 1.05], clamp);
+    const flash = impact ? interpolate(frame, [0, 4], [0.5, 0], clamp) : 0;
+    return (
+        <div style={{ position: "absolute", left: 0, top: 0, width: 1080, height: SPLIT.topH, overflow: "hidden", background: "#000" }}>
+            {src ? (
+                <>
+                    <Img src={src} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", filter: "blur(28px) brightness(0.45)", transform: "scale(1.2)" }} />
+                    <Img src={src} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", transform: `scale(${scale})` }} />
+                </>
+            ) : <Backdrop src={null} />}
+            {flash > 0 ? <AbsoluteFill style={{ background: "#fff", opacity: flash }} /> : null}
+        </div>
+    );
+};
+
+const SplitLive: React.FC<{ track: Track; beatStart: number; src: string | null; visual: string; dur: number }> = ({ track, beatStart, src, visual, dur }) => {
+    const k = SPLIT.botH / WILLY_CROP.h; // px per Willy source px
+    const w = 720 * k, h = 1280 * k;
+    return (
+        <AbsoluteFill style={{ background: "#000" }}>
+            <TopPanel src={src} visual={visual} dur={dur} />
+            <div style={{ position: "absolute", left: 0, top: SPLIT.topH, width: 1080, height: SPLIT.line, background: "#fff" }} />
+            <div style={{ position: "absolute", left: 0, top: SPLIT.botY, width: 1080, height: SPLIT.botH, overflow: "hidden" }}>
+                <Img src={STUDIO_BG} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", filter: "blur(24px) brightness(0.55)", transform: "scale(1.15)" }} />
+                <WillyVideo track={track} beatStart={beatStart} style={{ position: "absolute", left: (1080 - w) / 2, top: -WILLY_CROP.y * k, width: w, height: h }} />
+            </div>
+        </AbsoluteFill>
+    );
+};
+
+// Beat transitions: cut (none), zoom (quick punch), whip (fast slide in from the right).
+const TransitionIn: React.FC<{ kind: string; children: React.ReactNode }> = ({ kind, children }) => {
+    const frame = useCurrentFrame();
+    if (kind === "zoom") return <AbsoluteFill style={{ transform: `scale(${interpolate(frame, [0, 5], [1.08, 1], clamp)})` }}>{children}</AbsoluteFill>;
+    if (kind === "whip") {
+        const x = interpolate(frame, [0, 6], [1080, 0], { ...clamp, easing: Easing.out(Easing.cubic) });
+        return <AbsoluteFill style={{ transform: `translateX(${x}px)` }}>{children}</AbsoluteFill>;
+    }
+    return <AbsoluteFill>{children}</AbsoluteFill>;
+};
+export const defaultTransition = (layout: string | undefined) => (layout === "photo" || !layout ? "zoom" : "cut");
+
 // The ONLY text in the video: the exact script captions at their timing.
-const Captions: React.FC<{ captions: Caption[]; emphasis: Set<string> }> = ({ captions, emphasis }) => {
+// In split beats the captions sit on the white line; otherwise lower third.
+const Captions: React.FC<{ captions: Caption[]; emphasis: Set<string>; splitAt?: (t: number) => boolean }> = ({ captions, emphasis, splitAt }) => {
     const frame = useCurrentFrame();
     const t = frame / FPS;
     const cur = captions.find((c) => t >= c.start && t < c.end);
@@ -240,8 +318,9 @@ const Captions: React.FC<{ captions: Caption[]; emphasis: Set<string> }> = ({ ca
     const local = frame - Math.round(cur.start * FPS);
     const s = spring({ frame: local, fps: FPS, config: { damping: 12, mass: 0.45 } });
     const words = cur.text.toUpperCase().split(/\s+/).filter(Boolean);
+    const top = splitAt && splitAt(t) ? SPLIT.topH - 60 : 1190;
     return (
-        <div style={{ position: "absolute", top: 1190, left: 0, right: 0, textAlign: "center", padding: "0 60px", transform: `scale(${interpolate(s, [0, 1], [0.8, 1])})` }}>
+        <div style={{ position: "absolute", top, left: 0, right: 0, textAlign: "center", padding: "0 60px", transform: `scale(${interpolate(s, [0, 1], [0.8, 1])})` }}>
             {words.map((w, i) => {
                 const hit = emphasis.has(clean(w));
                 return (
@@ -255,13 +334,18 @@ const Captions: React.FC<{ captions: Caption[]; emphasis: Set<string> }> = ({ ca
 };
 
 // ───────────────────────── Composition ─────────────────────────
-export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, photoFraming, audioUrl, captions, willyClip, mouth, rig }) => {
+export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, photoFraming, audioUrl, captions, willyClip, mouth, rig, willyTrack }) => {
     const { fps } = useVideoConfig();
     const emphasis = React.useMemo(() => {
         const set = new Set<string>();
         beats.forEach((b) => (b.emphasis || []).forEach((e) => String(e).split(/\s+/).forEach((w) => { const c = clean(w); if (c) set.add(c); })));
         return set;
     }, [beats]);
+    const splitAt = React.useCallback((t: number) => {
+        if (!willyTrack) return false;
+        const b = beats.find((x) => t >= x.start && t < x.end);
+        return !!b && b.layout === "split";
+    }, [beats, willyTrack]);
 
     return (
         <AbsoluteFill style={{ background: "#000" }}>
@@ -276,20 +360,29 @@ export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, photoFraming,
                 const framing = pIdx >= 0 ? photoFraming?.[pIdx] || DEFAULT_FRAME : DEFAULT_FRAME;
                 let content: React.ReactNode;
                 const still = !b.willy && b.visual === "none";
-                if (b.willy) content = rig ? <WillyRig rig={rig} mood={b.mood} mouth={mouth || []} from={from} dur={dur} seed={i} /> : <Willy src={willyClip} dur={dur} />;
+                if (willyTrack && b.layout === "willy") content = <WillyFullLive track={willyTrack} beatStart={b.start} dur={dur} seed={i} />;
+                else if (willyTrack && b.layout === "split") content = <SplitLive track={willyTrack} beatStart={b.start} src={bg} visual={b.visual} dur={dur} />;
+                else if (!willyTrack && b.willy) content = rig ? <WillyRig rig={rig} mood={b.mood} mouth={mouth || []} from={from} dur={dur} seed={i} /> : <Willy src={willyClip} dur={dur} />;
                 else if (still) content = <Still src={bg} framing={framing} />;
                 else if (b.visual === "clipping") content = <Clipping src={photo} bg={bg} />;
                 else if (b.visual === "impact" || b.visual === "big_number" || b.visual === "counter_bars") content = <Impact src={bg} framing={framing} callout={b.callout} />;
                 else content = <PhotoZoom src={bg} framing={framing} callout={b.callout} seed={i} dur={dur} />;
+                const tr = willyTrack ? (b.transition || defaultTransition(b.layout)) : still ? "cut" : "zoom";
                 return (
                     <Sequence key={`${b.id}-${i}`} from={from} durationInFrames={dur}>
-                        {still ? content : <BeatPunch>{content}</BeatPunch>}
+                        <TransitionIn kind={tr}>{content}</TransitionIn>
                     </Sequence>
                 );
             })}
 
-            <Captions captions={captions} emphasis={emphasis} />
-            {audioUrl ? <Audio src={audioUrl} /> : null}
+            <Captions captions={captions} emphasis={emphasis} splitAt={splitAt} />
+            {willyTrack
+                ? willyTrack.segments.map((s, i) => (
+                    <Sequence key={`wa-${i}`} from={Math.round(s.start * fps)} durationInFrames={Math.max(1, Math.round((s.to - s.from) * fps))}>
+                        <Audio src={s.src} startFrom={Math.round(s.from * fps)} />
+                    </Sequence>
+                ))
+                : audioUrl ? <Audio src={audioUrl} /> : null}
         </AbsoluteFill>
     );
 };

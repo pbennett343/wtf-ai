@@ -3,6 +3,7 @@
 // No servers, no extra cost. The tab must stay open/visible while it records.
 import { interpolate, spring } from "remotion";
 import type { PhotoFraming, WtfVideoProps } from "./WtfVideo";
+import { SPLIT, WILLY_CROP, defaultTransition } from "./WtfVideo";
 import { MOUTH_SPRITES } from "./rig";
 
 const W = 1080;
@@ -113,7 +114,8 @@ export async function exportMp4(
     onProgress?: (p: number) => void,
     existingActx?: AudioContext,
 ): Promise<{ blob: Blob; ext: string }> {
-    if (!props.audioUrl) throw new Error("No voice-over yet. Click Make Video first.");
+    const track = props.willyTrack && props.willyTrack.segments.length ? props.willyTrack : null;
+    if (!props.audioUrl && !track) throw new Error("No voice-over yet. Click Make Video first.");
     const mime = pickMime();
     if (!mime) throw new Error("This browser can't record video. Try Chrome or Safari.");
 
@@ -126,7 +128,7 @@ export async function exportMp4(
     const [, photoImgs, audioArrayBuf] = await Promise.all([
         ensureFont(),
         Promise.all(props.photos.map((p) => loadImg(p))),
-        fetch(props.audioUrl).then((r) => r.arrayBuffer()),
+        track ? Promise.resolve(null) : fetch(props.audioUrl!).then((r) => r.arrayBuffer()),
     ]);
 
     const poseImgs = new Map<string, HTMLImageElement | null>();
@@ -153,14 +155,44 @@ export async function exportMp4(
         await new Promise((r) => { willy!.oncanplaythrough = r; willy!.onerror = r; setTimeout(r, 4000); willy!.load(); });
     }
 
+    // Willy Narrates: one hidden <video> per generated chunk file (drawn onto the canvas) + its decoded audio.
+    const wVids = new Map<string, HTMLVideoElement>();
+    const wBufs = new Map<string, AudioBuffer>();
+    let studioBlur: HTMLCanvasElement | null = null;
+    if (track) {
+        const srcs = Array.from(new Set(track.segments.map((s) => s.src)));
+        await Promise.all(srcs.map(async (src) => {
+            const v = document.createElement("video");
+            v.src = src; v.muted = true; v.playsInline = true; v.preload = "auto";
+            await new Promise((r) => { v.oncanplaythrough = r; v.onerror = r; setTimeout(r, 6000); v.load(); });
+            wVids.set(src, v);
+            try { wBufs.set(src, await actx.decodeAudioData(await (await fetch(src)).arrayBuffer())); } catch { /* silent chunk */ }
+        }));
+        const studio = await loadImg("/mascot/frames/F_studio_desk_v5.jpg");
+        if (studio) studioBlur = makeBlurredBackdrop(studio);
+    }
+    const segAt = (t: number) => track!.segments.find((s) => t >= s.start - 0.001 && t < s.start + (s.to - s.from) - 0.001) || track!.segments[track!.segments.length - 1];
+    // keep the right chunk video playing at the right spot (corrects drift > 0.25s)
+    const syncWilly = (t: number) => {
+        const seg = segAt(t);
+        const want = seg.from + (t - seg.start);
+        wVids.forEach((v, src) => {
+            if (src !== seg.src) { if (!v.paused) v.pause(); return; }
+            if (v.paused) { v.currentTime = want; v.play().catch(() => undefined); }
+            else if (Math.abs(v.currentTime - want) > 0.25) v.currentTime = want;
+        });
+        return wVids.get(seg.src) || null;
+    };
+
     // Pre-blur every photo once before recording starts.
     const blurredPhotos = photoImgs.map((im) => (im ? makeBlurredBackdrop(im) : null));
 
-    const audioBuf = await actx.decodeAudioData(audioArrayBuf);
     const dest = actx.createMediaStreamDestination();
     const source = actx.createBufferSource();
-    source.buffer = audioBuf;
-    source.connect(dest);
+    if (audioArrayBuf) {
+        source.buffer = await actx.decodeAudioData(audioArrayBuf);
+        source.connect(dest);
+    }
 
     const canvas = document.createElement("canvas");
     canvas.width = W;
@@ -197,13 +229,52 @@ export async function exportMp4(
         const b = props.beats[i];
         const { own, bg, bgBlur, framing } = photoFor(i);
         const still = !b.willy && b.visual === "none";
-        const punch = still ? 1 : interpolate(f, [0, 5], [1.08, 1], clamp);
+        const tr = track ? (b.transition || defaultTransition(b.layout)) : still ? "cut" : "zoom";
+        const punch = tr === "zoom" ? interpolate(f, [0, 5], [1.08, 1], clamp) : 1;
+        const whip = tr === "whip" ? interpolate(f, [0, 6], [W, 0], clamp) : 0;
         ctx.save();
-        ctx.translate(W / 2, H / 2);
+        ctx.translate(W / 2 + whip, H / 2);
         ctx.scale(punch, punch);
         ctx.translate(-W / 2, -H / 2);
 
-        if (b.willy && useRig) {
+        if (track && (b.layout === "willy" || b.layout === "split")) {
+            const v = syncWilly(b.start + f / FPS);
+            if (b.layout === "willy") {
+                const scale = (i % 2 ? 1.1 : 1.0) + interpolate(f, [0, Math.max(1, dur)], [0, 0.06], clamp);
+                ctx.save();
+                ctx.translate(W / 2, H * 0.35); ctx.scale(scale, scale); ctx.translate(-W / 2, -H * 0.35);
+                if (v && v.videoWidth) drawCoverFramed(ctx, v, v.videoWidth, v.videoHeight, { x: 50, y: 50, zoom: 1 });
+                ctx.restore();
+            } else {
+                // top panel: blurred copy + whole photo (contain), slow zoom or slam
+                ctx.save();
+                ctx.beginPath(); ctx.rect(0, 0, W, SPLIT.topH); ctx.clip();
+                if (bgBlur) ctx.drawImage(bgBlur, 0, (H - SPLIT.topH) / 2, W, SPLIT.topH, 0, 0, W, SPLIT.topH);
+                if (bg) {
+                    const impact = b.visual === "impact" || b.visual === "big_number" || b.visual === "counter_bars";
+                    const s = spring({ frame: f, fps: FPS, config: { damping: 9, mass: 0.5 } });
+                    const z = impact ? interpolate(s, [0, 1], [1.25, 1]) : interpolate(f, [0, Math.max(1, dur)], [1, 1.05], clamp);
+                    const fit = Math.min(W / bg.naturalWidth, SPLIT.topH / bg.naturalHeight) * z;
+                    const iw = bg.naturalWidth * fit, ih = bg.naturalHeight * fit;
+                    ctx.drawImage(bg, (W - iw) / 2, (SPLIT.topH - ih) / 2, iw, ih);
+                    const flash = impact ? interpolate(f, [0, 4], [0.5, 0], clamp) : 0;
+                    if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${flash})`; ctx.fillRect(0, 0, W, SPLIT.topH); }
+                }
+                ctx.restore();
+                ctx.fillStyle = "#fff";
+                ctx.fillRect(0, SPLIT.topH, W, SPLIT.line);
+                // bottom panel: blurred studio + Willy zoomed out so his whole head shows
+                ctx.save();
+                ctx.beginPath(); ctx.rect(0, SPLIT.botY, W, SPLIT.botH); ctx.clip();
+                if (studioBlur) ctx.drawImage(studioBlur, 0, (H - SPLIT.botH) / 2, W, SPLIT.botH, 0, SPLIT.botY, W, SPLIT.botH);
+                if (v && v.videoWidth) {
+                    const k = SPLIT.botH / WILLY_CROP.h * (720 / v.videoWidth);
+                    const vw = v.videoWidth * k, vh = v.videoHeight * k;
+                    ctx.drawImage(v, (W - vw) / 2, SPLIT.botY - WILLY_CROP.y * (v.videoWidth / 720) * k, vw, vh);
+                }
+                ctx.restore();
+            }
+        } else if (b.willy && useRig) {
             const rig = props.rig!;
             const poses = rig.poses[b.mood] || rig.poses.neutral;
             const poseIdx = Math.min(poses.length - 1, Math.floor((f / Math.max(1, dur)) * poses.length));
@@ -280,6 +351,8 @@ export async function exportMp4(
     const drawCaptions = (t: number) => {
         const cur = props.captions.find((c) => t >= c.start && t < c.end);
         if (!cur) return;
+        const atBeat = props.beats.find((x) => t >= x.start && t < x.end);
+        const TOP = track && atBeat && atBeat.layout === "split" ? SPLIT.topH - 60 : 1190;
         const local = Math.round((t - cur.start) * FPS);
         const s = spring({ frame: local, fps: FPS, config: { damping: 12, mass: 0.45 } });
         const sc = interpolate(s, [0, 1], [0.8, 1]);
@@ -298,14 +371,14 @@ export async function exportMp4(
         });
         const lineH = 108;
         ctx.save();
-        ctx.translate(W / 2, 1190 + (lines.length * lineH) / 2);
+        ctx.translate(W / 2, TOP + (lines.length * lineH) / 2);
         ctx.scale(sc, sc);
-        ctx.translate(-W / 2, -(1190 + (lines.length * lineH) / 2));
+        ctx.translate(-W / 2, -(TOP + (lines.length * lineH) / 2));
         ctx.textBaseline = "alphabetic";
         lines.forEach((line, li) => {
             const lw = line.reduce((n, o) => n + o.width, 0) + gap * (line.length - 1);
             let x = (W - lw) / 2;
-            const baseY = 1190 + li * lineH + 92;
+            const baseY = TOP + li * lineH + 92;
             line.forEach((o) => {
                 ctx.font = `900 ${sizeOf(o.hit)}px ${FONT}, "Arial Black", Arial, sans-serif`;
                 ctx.lineJoin = "round";
@@ -327,6 +400,7 @@ export async function exportMp4(
         if (i === -1) i = props.beats.length - 1;
         const b = props.beats[i];
         if (b) {
+            if (track) syncWilly(t); // keep Willy's video running even under photo beats, so switching back is seamless
             const wantWilly = !!b.willy && !useRig && !!willy;
             if (wantWilly && !willyPlaying) { willy!.play().catch(() => undefined); willyPlaying = true; }
             if (!wantWilly && willyPlaying) { willy!.pause(); willyPlaying = false; }
@@ -341,7 +415,20 @@ export async function exportMp4(
     rec.start(250);
     if (actx.state === "suspended") await actx.resume();
     const t0 = actx.currentTime + 0.05;
-    source.start(t0);
+    const wSources: AudioBufferSourceNode[] = [];
+    if (track) {
+        track.segments.forEach((s) => {
+            const buf = wBufs.get(s.src);
+            if (!buf) return;
+            const n = actx.createBufferSource();
+            n.buffer = buf;
+            n.connect(dest);
+            n.start(t0 + s.start, s.from, Math.max(0.01, s.to - s.from));
+            wSources.push(n);
+        });
+    } else {
+        source.start(t0);
+    }
 
     await new Promise<void>((resolve, reject) => {
         const tick = () => {
@@ -361,6 +448,8 @@ export async function exportMp4(
     rec.stop();
     await stopped;
     willy?.pause();
+    wVids.forEach((v) => v.pause());
+    wSources.forEach((n) => { try { n.stop(); } catch { /* ended */ } });
     try { source.stop(); } catch { /* already ended */ }
     actx.close().catch(() => undefined);
 

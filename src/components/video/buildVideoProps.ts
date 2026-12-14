@@ -16,6 +16,7 @@ export function buildVideoProps(
     photos: string[],
     photoFraming?: PhotoFraming[],
     willyClip = "/mascot/clips/willy_talking.mp4",
+    willyTrack?: WtfVideoProps["willyTrack"],
 ): { props: WtfVideoProps; durationInFrames: number } {
     const beats: any[] = (script?.beats || []).filter((b: any) => String(b?.line || "").trim());
     const duration = Math.max(1, Number(narration.duration) || 1);
@@ -58,6 +59,8 @@ export function buildVideoProps(
         mood: (MOODS as readonly string[]).includes(b.willyMood) ? b.willyMood : (b.willyAfter ? AUTO_MOODS[willyCount++ % AUTO_MOODS.length] : "neutral"),
         start: starts[i],
         end: i < beats.length - 1 ? starts[i + 1] : Math.max(end, starts[i] + 0.5),
+        layout: b.layout ? String(b.layout) : undefined,
+        transition: b.transition ? String(b.transition) : undefined,
     }));
 
     return {
@@ -76,6 +79,7 @@ export function buildVideoProps(
                 return c && O_RE.test(c.text) ? 4 : lv;
             }),
             rig: RIG,
+            willyTrack,
         },
         durationInFrames: Math.ceil(Math.max(end, vBeats.length ? vBeats[vBeats.length - 1].end : end) * 30),
     };

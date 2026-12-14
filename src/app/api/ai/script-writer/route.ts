@@ -49,6 +49,7 @@ export async function POST(req: Request) {
         const body = await req.json();
         const { statsList, images, additionalNotes } = body;
         const withWilly = body.willy === true; // GM switch: Willy T on-screen cameos (off until real lip-sync)
+        const willyMode = body.mode === "willy"; // Willy Narrates: Willy reads every line on camera; layout per beat
         const length: LengthKey = (["short", "standard", "long"].includes(body.length) ? body.length : "standard") as LengthKey;
         const L = LENGTHS[length];
         const photoCount = Array.isArray(images) ? images.length : 0;
@@ -85,7 +86,14 @@ STRICT RULE: the ONLY text that ever appears in the video is the exact spoken ca
 - "photo_callout": slow zoom on one of the uploaded photos
 - "impact": a hard slam-zoom + shake on a photo, for the biggest number / most unbelievable moment (the number is spoken and shows in the captions)
 - "clipping": one of the uploaded images shown whole on a tilted card. REQUIRED for any line read from text in an uploaded image (that image's index in "photo")
-${withWilly ? `Willy T on-screen moments are RARE: set "willyAfter": true on only ${L.cameos} beat(s). On those beats the video cuts to Willy T at his desk saying that line (best right after the most unbelievable number, e.g. "Yeah. You heard me."). Keep those lines short. Match "willyMood" to the line from: "shocked" (hands behind head), "mindblown" (hand on forehead), "skeptical" (wide shrug), "leanin" (elbows on desk secret), "point" (pointing at camera/stat), "explain" (talking with hands), "count" (counting 1-2-3), "notes" (checking desk paper), "laugh" (cracking up), "smug" (confident smirk), "sideeye", "neutral". Vary them.` : `Willy T is voice only in this video: set "willyAfter": false and "willyMood": null on every beat.`}
+${withWilly ? `Willy T on-screen moments are RARE: set "willyAfter": true on only ${L.cameos} beat(s). On those beats the video cuts to Willy T at his desk saying that line (best right after the most unbelievable number, e.g. "Yeah. You heard me."). Keep those lines short. Match "willyMood" to the line from: "shocked" (hands behind head), "mindblown" (hand on forehead), "skeptical" (wide shrug), "leanin" (elbows on desk secret), "point" (pointing at camera/stat), "explain" (talking with hands), "count" (counting 1-2-3), "notes" (checking desk paper), "laugh" (cracking up), "smug" (confident smirk), "sideeye", "neutral". Vary them.` : `Set "willyAfter": false and "willyMood": null on every beat.`}
+${willyMode ? `
+## LAYOUT (WILLY NARRATES FORMAT, overrides "rarely cut to him")
+In this format Willy T is filmed at his desk reading EVERY line (his real voice and lip-sync). Each beat picks what the viewer sees with "layout":
+- "photo": the photo/screenshot full screen, Willy keeps talking off screen. Use for the hook, big reveals, the biggest number.
+- "split": photo/screenshot on top, Willy on the bottom. Use for reading stats (screenshot lines MUST be "split" with "visual": "clipping" on that image) and for context lines.
+- "willy": Willy full screen at the desk. Use for short reactions, punchlines, the re-hook, and the closer.
+Beat 1 is always "photo". Never more than 2 "willy" beats in a row. Aim for roughly 35% photo, 40% split, 25% willy, and change layout often so the screen keeps resetting.` : ""}
 
 ## HOOK: THE FIRST 2 SECONDS DECIDE EVERYTHING
 Viewers decide to stay or swipe in the first 1-2 seconds. Rules:
@@ -124,7 +132,8 @@ For each beat, list 1-2 "emphasis" words (exact words from the line) that should
       "callout": null,
       "emphasis": ["1919"],
       "willyAfter": false,
-      "willyMood": null
+      "willyMood": null,
+      "layout": "photo"
     }
   ],
   "fullScript": "all beat lines joined into one continuous read-aloud script"
@@ -179,6 +188,14 @@ For each beat, list 1-2 "emphasis" words (exact words from the line) that should
                 if (!withWilly) parsed.beats = parsed.beats.map((b: any) => ({ ...b, willyAfter: false, willyMood: null }));
                 // hook beat always opens with a hard-hitting photo (GM can still change it in the editor)
                 if (parsed.beats[0] && photoCount > 0) parsed.beats[0] = { ...parsed.beats[0], visual: "impact", willyAfter: false };
+                if (willyMode) {
+                    const ok = ["photo", "split", "willy"];
+                    parsed.beats = parsed.beats.map((b: any, i: number) => ({
+                        ...b,
+                        willyAfter: false,
+                        layout: i === 0 ? "photo" : ok.includes(b.layout) ? b.layout : b.visual === "clipping" ? "split" : i % 3 === 2 ? "willy" : "split",
+                    }));
+                }
             }
             return NextResponse.json({ script: parsed });
         } catch {

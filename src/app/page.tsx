@@ -5,6 +5,7 @@ import html2canvas from "html2canvas";
 import dynamic from "next/dynamic";
 import { buildVideoProps } from "@/components/video/buildVideoProps";
 import type { PhotoFraming } from "@/components/video/WtfVideo";
+import { makeWillyTrack, type WillyResult } from "@/components/video/willy";
 import ChartRenderer from "@/components/ChartRenderer";
 import {
     Type,
@@ -306,6 +307,10 @@ export default function Home() {
     const [showFullScript, setShowFullScript] = useState(false);
     const [scriptLength, setScriptLength] = useState<'short' | 'standard' | 'long'>('standard');
     const [includeWilly, setIncludeWilly] = useState(false); // Willy T on-screen cameos: off until real lip-sync
+    // Willy Narrates (default): Omni video of Willy reads the whole script; layouts switch photo / split / willy per beat.
+    const [videoMode, setVideoMode] = useState<'willy' | 'classic'>('willy');
+    const [willyResult, setWillyResult] = useState<WillyResult | null>(null);
+    const [willyBusy, setWillyBusy] = useState('');
     const [willyVoice, setWillyVoice] = useState('Charon');
     const [isTestingVoice, setIsTestingVoice] = useState(false);
     const [audioProgress, setAudioProgress] = useState('');
@@ -322,6 +327,22 @@ export default function Home() {
             return { ...prev, beats, fullScript: beats.map((x: any) => String(x.line || '').trim()).filter(Boolean).join(' ') };
         });
         setNarration(null);
+        setWillyResult(null); // only the changed chunk is regenerated (the rest comes from the browser cache)
+    };
+    const willyLines = () => (scriptResult?.beats || []).map((b: any) => String(b?.line || '').trim()).filter(Boolean);
+    const buildProps = () =>
+        videoMode === 'willy' && willyResult
+            ? buildVideoProps(scriptResult, { captions: willyResult.captions, duration: willyResult.duration, audioUrl: null, beatTimes: willyResult.beatTimes }, scriptImages, photoFraming, undefined, willyResult.track)
+            : buildVideoProps(scriptResult, narration!, scriptImages, photoFraming);
+    const redoWilly = async (idx: number) => {
+        setWillyBusy(`REDOING PART ${idx + 1}...`);
+        try {
+            setWillyResult(await makeWillyTrack(willyLines(), { redo: [idx], onProgress: setWillyBusy }));
+        } catch (e: any) {
+            alert('Redo failed: ' + (e.message || e));
+        } finally {
+            setWillyBusy('');
+        }
     };
 
     // Voice each chunk with Willy T, stitch the PCM into one WAV in the browser, offset caption times.
@@ -3034,20 +3055,42 @@ export default function Home() {
                                     </div>
                                 </div>
 
-                                {/* Willy T cameos switch */}
-                                <label className="flex items-center justify-between gap-3 rounded-lg p-3 cursor-pointer" style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }}>
+                                {/* Video style */}
+                                <div className="space-y-1">
+                                    <label className="text-[10px] uppercase font-bold text-white/40 tracking-wider">Video Style</label>
+                                    <div className="grid grid-cols-2 gap-2">
+                                        {([
+                                            { k: 'willy', t: '🎬 Willy Narrates', s: 'On camera: photo / split / desk' },
+                                            { k: 'classic', t: '🎙️ Voice only', s: 'Photos + voice-over' },
+                                        ] as const).map((o) => (
+                                            <button
+                                                key={o.k}
+                                                onClick={() => setVideoMode(o.k)}
+                                                className="rounded-lg p-2 text-center transition-all"
+                                                style={{ background: videoMode === o.k ? BRAND.crimson : BRAND.navyDark, border: `1px solid ${videoMode === o.k ? BRAND.crimson : BRAND.navyLight + '40'}` }}
+                                            >
+                                                <div className="text-xs font-black text-white">{o.t}</div>
+                                                <div className="text-[9px] text-white/60">{o.s}</div>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                {/* Willy T cameos switch (voice-only style) */}
+                                {videoMode === 'classic' && (<label className="flex items-center justify-between gap-3 rounded-lg p-3 cursor-pointer" style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }}>
                                     <div>
                                         <div className="text-xs font-black text-white">🎬 Willy T cameos</div>
                                         <div className="text-[10px] text-white/50">{includeWilly ? 'Script cuts to Willy at his desk 1-2 times' : 'Off: Willy is voice only, no cuts to him'}</div>
                                     </div>
                                     <input type="checkbox" checked={includeWilly} onChange={(e) => setIncludeWilly(e.target.checked)} className="w-5 h-5 accent-[#b42434]" />
-                                </label>
+                                </label>)}
 
                                 {/* Generate Button */}
                                 <button
                                     onClick={async () => {
                                         if (!scriptStatsList && scriptImages.length === 0) return;
                                         setNarration(null);
+                                        setWillyResult(null);
                                         setIsGeneratingScript(true);
                                         setScriptError('');
                                         setScriptResult(null);
@@ -3061,11 +3104,12 @@ export default function Home() {
                                                     images: scriptImages,
                                                     additionalNotes: scriptNotes,
                                                     length: scriptLength,
-                                                    willy: includeWilly,
+                                                    willy: videoMode === 'classic' && includeWilly,
+                                                    mode: videoMode,
                                                 }),
                                             });
                                             const data = await res.json();
-                                            if (data.script) setScriptResult(includeWilly ? ensureWilly(data.script) : data.script);
+                                            if (data.script) setScriptResult(videoMode === 'classic' && includeWilly ? ensureWilly(data.script) : data.script);
                                             else setScriptError(data.error || 'Script generation failed');
                                         } catch (e: any) {
                                             setScriptError(e.message || 'Network error');
@@ -3148,6 +3192,31 @@ export default function Home() {
                                                             <option value="">No photo</option>
                                                             {scriptImages.map((_, i) => <option key={i} value={String(i)}>Photo {i}</option>)}
                                                         </select>
+                                                        {videoMode === 'willy' ? (
+                                                            <>
+                                                                <select
+                                                                    value={b.layout || 'photo'}
+                                                                    onChange={(e) => updateBeat(b.id, { layout: e.target.value })}
+                                                                    className="rounded px-1 py-0.5 text-[10px] text-white focus:outline-none"
+                                                                    style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.crimson}80` }}
+                                                                >
+                                                                    <option value="photo">🖼️ Photo full</option>
+                                                                    <option value="split">⬓ Split</option>
+                                                                    <option value="willy">🎬 Willy full</option>
+                                                                </select>
+                                                                <select
+                                                                    value={b.transition || ''}
+                                                                    onChange={(e) => updateBeat(b.id, { transition: e.target.value || null })}
+                                                                    className="rounded px-1 py-0.5 text-[10px] text-white focus:outline-none"
+                                                                    style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }}
+                                                                >
+                                                                    <option value="">Auto transition</option>
+                                                                    <option value="cut">✂️ Cut</option>
+                                                                    <option value="zoom">🔍 Zoom</option>
+                                                                    <option value="whip">💨 Whip</option>
+                                                                </select>
+                                                            </>
+                                                        ) : (<>
                                                         <label className="flex items-center gap-1 text-[10px] font-bold text-white/70">
                                                             <input type="checkbox" checked={!!b.willyAfter} onChange={(e) => updateBeat(b.id, { willyAfter: e.target.checked })} />
                                                             🎬 Willy on screen
@@ -3174,6 +3243,7 @@ export default function Home() {
                                                                 <option value="neutral">😐 Neutral</option>
                                                             </select>
                                                         )}
+                                                        </>)}
                                                     </div>
                                                 </div>
                                             ))}
@@ -3197,6 +3267,7 @@ export default function Home() {
                                             </button>
                                         </div>
 
+                                        {videoMode === 'classic' && (<>
                                         {/* Willy T Voice */}
                                         <div className="rounded-xl p-3 space-y-2" style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.crimson}40` }}>
                                             <label className="text-[10px] uppercase font-bold text-white/40 tracking-wider">Willy T Voice</label>
@@ -3267,10 +3338,27 @@ export default function Home() {
                                                 EXPORT CAPTION TIMINGS ({narration.captions.length} chunks · {narration.duration.toFixed(1)}s · {narration.timingSource})
                                             </button>
                                         )}
+                                        </>)}
 
                                         {/* Make Video (voices the script first if needed) */}
                                         <button
                                             onClick={async () => {
+                                                if (videoMode === 'willy') {
+                                                    if (willyResult) { setShowVideo(true); return; }
+                                                    if (!willyLines().length) return;
+                                                    setIsGeneratingAudio(true);
+                                                    try {
+                                                        const r = await makeWillyTrack(willyLines(), { onProgress: (m) => setAudioProgress(m) });
+                                                        setWillyResult(r);
+                                                        setShowVideo(true);
+                                                    } catch (e: any) {
+                                                        alert('Willy video failed: ' + (e.message || e));
+                                                    } finally {
+                                                        setIsGeneratingAudio(false);
+                                                        setAudioProgress('');
+                                                    }
+                                                    return;
+                                                }
                                                 if (narration?.audioUrl) { setShowVideo(true); return; }
                                                 if (!(scriptResult.beats || []).length) return;
                                                 setIsGeneratingAudio(true);
@@ -3384,7 +3472,7 @@ export default function Home() {
             })()}
 
             {/* WILLY T VIDEO PREVIEW (modal) */}
-            {showVideo && narration?.audioUrl && scriptResult && (
+            {showVideo && scriptResult && (videoMode === 'willy' ? !!willyResult : !!narration?.audioUrl) && (
                 <div className="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center p-4" onClick={() => { if (exportPct === null) setShowVideo(false); }}>
                     <div style={{ width: 'min(440px, calc(82vh * 9 / 16))' }} onClick={(e) => e.stopPropagation()}>
                         <div className="flex justify-between items-center mb-2">
@@ -3392,7 +3480,7 @@ export default function Home() {
                             <button onClick={() => setShowVideo(false)} className="text-white text-xs font-black px-3 py-1 rounded" style={{ background: BRAND.crimson }}>CLOSE</button>
                         </div>
                         {(() => {
-                            const v = buildVideoProps(scriptResult, narration, scriptImages, photoFraming);
+                            const v = buildProps();
                             return <VideoPreview props={v.props} durationInFrames={v.durationInFrames} />;
                         })()}
                         <button
@@ -3403,7 +3491,7 @@ export default function Home() {
                                 actx.resume().catch(() => undefined);
                                 setExportPct(0);
                                 try {
-                                    const v = buildVideoProps(scriptResult, narration, scriptImages, photoFraming);
+                                    const v = buildProps();
                                     const { exportMp4 } = await import('@/components/video/exportMp4');
                                     const r = await exportMp4(v.props, v.durationInFrames, (p) => setExportPct(Math.round(p * 100)), actx);
                                     const name = `wtf_${slug(scriptResult.title)}.${r.ext}`;
@@ -3427,7 +3515,24 @@ export default function Home() {
                         >
                             {exportPct !== null ? <><Loader2 className="animate-spin" size={14} /> RECORDING {exportPct}%: KEEP THIS TAB OPEN</> : <>⬇️ EXPORT MP4</>}
                         </button>
-                        <p className="text-[10px] text-white/50 mt-2 text-center">Change photos / animation / Willy on each beat, then reopen. Export records in real time (a 30s video takes ~30s).</p>
+                        <p className="text-[10px] text-white/50 mt-2 text-center">Change photos / layout / transition on each beat, then reopen: free, Willy is not regenerated. Export records in real time (a 60s video takes ~60s).</p>
+                        {videoMode === 'willy' && willyResult && (
+                            <div className="mt-3 rounded-xl p-2 space-y-1 max-h-40 overflow-y-auto" style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }}>
+                                <div className="text-[10px] font-black text-white/60 tracking-wider">WILLY PARTS (redo one if he misreads a word, ~$0.85 each)</div>
+                                {willyResult.chunks.map((c) => (
+                                    <div key={c.idx} className="flex items-center gap-2">
+                                        <span className="flex-1 text-[10px] text-white/80 truncate">{c.idx + 1}. {c.text}</span>
+                                        <button
+                                            onClick={() => redoWilly(c.idx)}
+                                            disabled={!!willyBusy || exportPct !== null}
+                                            className="text-[10px] font-black text-white px-2 py-0.5 rounded disabled:opacity-50"
+                                            style={{ background: BRAND.crimson }}
+                                        >REDO</button>
+                                    </div>
+                                ))}
+                                {willyBusy && <div className="text-[10px] text-yellow-300 flex items-center gap-1"><Loader2 className="animate-spin" size={10} /> {willyBusy}</div>}
+                            </div>
+                        )}
                     </div>
                 </div>
             )}
