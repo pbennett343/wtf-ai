@@ -39,7 +39,7 @@ export const toSpoken = (s: string) =>
         .replace(/\b(18|19|20)(\d{2})\b/g, (_, a, b) => year(Number(a + b)))
         .replace(/(\d)%/g, "$1 percent");
 
-// ───── chunking: whole beats, up to ~12s each ─────
+// ───── chunking: 2-3 whole lines per Willy clip (GM), sized to the words, max 10s ─────
 export function chunkBeats(lines: string[]): WillyChunk[] {
     const out: WillyChunk[] = [];
     let cur: number[] = [];
@@ -48,13 +48,13 @@ export function chunkBeats(lines: string[]): WillyChunk[] {
         if (!cur.length) return;
         const text = cur.map((i) => lines[i].trim()).join(" ");
         const n = text.split(/\s+/).filter(Boolean).length;
-        out.push({ idx: out.length, beatIdx: cur, text, spoken: cur.map((i) => toSpoken(lines[i].trim())).join(" ... "), seconds: MAX_SECONDS }); // "..." = a beat between lines, so captions can find the line breaks
-        void n;
+        // just enough time for the words (+1s): leftover time made Omni ad-lib off script
+        out.push({ idx: out.length, beatIdx: cur, text, spoken: toSpoken(text), seconds: Math.max(3, Math.min(MAX_SECONDS, Math.ceil(n / WPS + 1))) });
         cur = []; words = 0;
     };
     lines.forEach((l, i) => {
         const n = l.split(/\s+/).filter(Boolean).length;
-        if (cur.length && words + n > MAX_WORDS) flush();
+        if (cur.length && (cur.length >= 3 || words + n > MAX_WORDS)) flush();
         cur.push(i); words += n;
     });
     flush();
@@ -85,8 +85,8 @@ const cachePut = async (k: string, v: Cached) => {
         await new Promise<void>((res) => { const t = db.transaction(STORE, "readwrite"); t.objectStore(STORE).put(v, k); t.oncomplete = () => res(); t.onerror = () => res(); });
     } catch { /* cache is optional */ }
 };
-// v2 = lines separated by a spoken beat (older cached parts had no pause and would mistime captions)
-const keyOf = (c: WillyChunk) => `${WILLY_ANCHOR.id}|v2|${c.idx}|${c.text}`;
+// v3 = clips sized to their words, 2-3 lines each, no "..." beats (older cached parts had filler time / pauses)
+const keyOf = (c: WillyChunk) => `${WILLY_ANCHOR.id}|v3|${c.idx}|${c.text}`;
 
 // ───── Omni call ─────
 const prompt = (c: WillyChunk) =>
@@ -94,8 +94,8 @@ const prompt = (c: WillyChunk) =>
     `The camera is locked off: it does not move, zoom, or reframe at all. The TV behind Willy keeps the same size and position and keeps ` +
     `showing the same plain navy picture with no text and no logos; the rest of the studio stays exactly the same. ` +
     `Willy talks to the camera like a laid-back sports anchor and says exactly, word for word, at a natural pace: "${c.spoken}" ` +
-    `Where you see "..." he takes a short natural beat (about half a second) before the next sentence, like a real anchor; no other long pauses. ` +
-    `Natural small head, shoulder and hand movement and blinks, with expressions that match the words. When he finishes he rests, mouth closed, ` +
+    `He starts talking immediately and says ONLY these words, nothing before and nothing after. ` +
+    `Natural small head, shoulder and hand movement and blinks, with expressions that match the words. After the last word he stays silent, mouth closed, ` +
     `looking into the camera. No text, no captions, no music.`;
 
 const findVideo = (x: any): string | null => {
@@ -253,35 +253,39 @@ export async function makeWillyTrack(lines: string[], opts: { redo?: number[]; o
         const total = await durationOf(src);
         const newFrom = Math.max(0, total - g.seconds); // the new part is the end of the file
         const sp = await speechIn(g.blob, newFrom, total);
-        const from = Math.max(newFrom, sp.start - 0.12);
-        const to = Math.min(total, sp.end + 0.3);
+        // tight joins: a split second of room around his words. Safety cut: anything past the expected end of
+        // his lines (ad-libbing) is dropped.
+        const nWords = c.text.split(/\s+/).filter(Boolean).length;
+        const expectedEnd = sp.start + (nWords / WPS) * 1.3 + 0.4;
+        const speechEnd = Math.min(sp.end, expectedEnd);
+        const from = Math.max(newFrom, sp.start - (i === 0 ? 0.03 : 0.08));
+        const to = Math.min(total, speechEnd + 0.12);
         segments.push({ src, from, to, start: t });
 
         // line breaks inside the chunk: Willy takes a beat between lines, so the longest pauses ARE the line breaks.
         // (fallback for any missing break: syllable estimate snapped to the nearest pause)
         const ws = c.beatIdx.map((b) => weight(lines[b]));
         const tot = ws.reduce((a, b) => a + b, 0) || 1;
-        const span = sp.end - sp.start;
+        const span = speechEnd - sp.start;
         const need = c.beatIdx.length - 1;
-        const longest = sp.gaps.filter((g) => g.b - g.a >= 0.22).sort((x, y) => (y.b - y.a) - (x.b - x.a)).slice(0, need).map((g) => (g.a + g.b) / 2).sort((a, b) => a - b);
         const cuts: number[] = [sp.start];
         let acc = 0;
         for (let j = 0; j < need; j++) {
             acc += ws[j];
             const est = sp.start + (acc / tot) * span;
             const near = sp.gaps.map((gp) => (gp.a + gp.b) / 2).filter((m) => Math.abs(m - est) < 0.7).sort((a, b) => Math.abs(a - est) - Math.abs(b - est))[0];
-            const pick = longest.length === need ? longest[j] : near ?? est;
+            const pick = near ?? est;
             cuts.push(Math.max(cuts[cuts.length - 1] + 0.3, pick));
         }
-        cuts.push(sp.end);
-        // captions run only while he's talking: from the end of the pause before a line to the start of the pause after it
+        cuts.push(speechEnd);
+        // captions run only while he's talking (snapped to the pauses around each line)
         const gapAt = (m: number) => sp.gaps.find((g) => m >= g.a - 0.01 && m <= g.b + 0.01);
         c.beatIdx.forEach((b, j) => {
             const last = j === c.beatIdx.length - 1;
             const s = t + (cuts[j] - from), e = last ? t + (to - from) : t + (cuts[j + 1] - from);
             beatTimes[b] = { start: +(j === 0 ? t : s).toFixed(3), end: +e.toFixed(3) };
             const talkStart = j === 0 ? sp.start : gapAt(cuts[j])?.b ?? cuts[j];
-            const talkEnd = last ? sp.end : gapAt(cuts[j + 1])?.a ?? cuts[j + 1];
+            const talkEnd = last ? speechEnd : gapAt(cuts[j + 1])?.a ?? cuts[j + 1];
             const spStart = t + (talkStart - from);
             const spEnd = t + (talkEnd - from);
             timeCaptions(lines[b], spStart, Math.max(0.3, spEnd - spStart)).forEach((cap) => captions.push(cap));

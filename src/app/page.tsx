@@ -5,7 +5,7 @@ import html2canvas from "html2canvas";
 import dynamic from "next/dynamic";
 import { buildVideoProps } from "@/components/video/buildVideoProps";
 import type { PhotoFraming } from "@/components/video/WtfVideo";
-import { makeWillyTrack, type WillyResult } from "@/components/video/willy";
+import { makeWillyTrack, chunkBeats, type WillyResult } from "@/components/video/willy";
 import { writeScript } from "@/lib/scriptWriter";
 import ChartRenderer from "@/components/ChartRenderer";
 import {
@@ -374,6 +374,30 @@ export default function Home() {
         setWillyResult(null); // only the changed chunk is regenerated (the rest comes from the browser cache)
     };
     const willyLines = () => (scriptResult?.beats || []).map((b: any) => String(b?.line || '').trim()).filter(Boolean);
+    // Willy clip breaks (2-3 lines per clip): beat id -> clip number that ends after it
+    const willyBreaks = (() => {
+        const m = new Map<number, number>();
+        if (videoMode !== 'willy' || !scriptResult?.beats) return m;
+        const nonEmpty = scriptResult.beats.filter((x: any) => String(x?.line || '').trim());
+        chunkBeats(nonEmpty.map((x: any) => String(x.line).trim())).slice(0, -1).forEach((c) => {
+            const lastBeat = nonEmpty[c.beatIdx[c.beatIdx.length - 1]];
+            if (lastBeat) m.set(lastBeat.id, c.idx + 1);
+        });
+        return m;
+    })();
+    // default: never show Willy on both sides of a clip break (he'd visibly jump back to his starting pose)
+    const fixBreakLayouts = (s: any) => {
+        if (!s?.beats) return s;
+        const beats = s.beats.map((x: any) => ({ ...x }));
+        const nonEmpty = beats.filter((x: any) => String(x?.line || '').trim());
+        const showsWilly = (x: any) => x && (x.layout === 'split' || x.layout === 'willy');
+        chunkBeats(nonEmpty.map((x: any) => String(x.line).trim())).slice(1).forEach((c) => {
+            const first = nonEmpty[c.beatIdx[0]];
+            const prev = nonEmpty[c.beatIdx[0] - 1];
+            if (showsWilly(first) && showsWilly(prev)) first.layout = 'photo';
+        });
+        return { ...s, beats };
+    };
     const buildProps = () => {
         const r = videoMode === 'willy' && willyResult
             ? buildVideoProps(scriptResult, { captions: willyResult.captions, duration: willyResult.duration, audioUrl: null, beatTimes: willyResult.beatTimes }, scriptImages, photoFraming, undefined, willyResult.track)
@@ -3153,7 +3177,7 @@ export default function Home() {
                                                 willy: videoMode === 'classic' && includeWilly,
                                                 mode: videoMode,
                                             }, process.env.NEXT_PUBLIC_GEMINI_API_KEY || '');
-                                            if (data.script) setScriptResult(videoMode === 'classic' && includeWilly ? ensureWilly(data.script) : data.script);
+                                            if (data.script) setScriptResult(videoMode === 'classic' && includeWilly ? ensureWilly(data.script) : videoMode === 'willy' ? fixBreakLayouts(data.script) : data.script);
                                             else setScriptError(data.error || 'Script generation failed');
                                         } catch (e: any) {
                                             setScriptError(e.message || 'Network error');
@@ -3193,7 +3217,8 @@ export default function Home() {
                                         {/* Beats */}
                                         <div className="space-y-2">
                                             {scriptResult.beats?.map((b: any) => (
-                                                <div key={b.id} className="rounded-xl p-3 space-y-1" style={{ background: BRAND.navy, border: '1px solid rgba(255,255,255,0.07)' }}>
+                                                <React.Fragment key={b.id}>
+                                                <div className="rounded-xl p-3 space-y-1" style={{ background: BRAND.navy, border: '1px solid rgba(255,255,255,0.07)' }}>
                                                     <div className="flex items-center justify-between gap-2">
                                                         <span className="text-[10px] font-black uppercase tracking-wider" style={{ color: BRAND.crimson }}>{b.id}. {b.section}</span>
                                                         <span className="text-[10px] text-white/40 font-mono text-right">
@@ -3290,6 +3315,14 @@ export default function Home() {
                                                         </>)}
                                                     </div>
                                                 </div>
+                                                {willyBreaks.has(b.id) && (
+                                                    <div className="flex items-center gap-2 py-0.5">
+                                                        <div className="flex-1 h-px bg-yellow-300/40" />
+                                                        <span className="text-[9px] font-black text-yellow-300/90 tracking-wider">✂ WILLY CLIP {willyBreaks.get(b.id)} ENDS · keep Willy off screen on one side</span>
+                                                        <div className="flex-1 h-px bg-yellow-300/40" />
+                                                    </div>
+                                                )}
+                                                </React.Fragment>
                                             ))}
                                         </div>
 
