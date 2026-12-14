@@ -80,6 +80,42 @@ const ensureWilly = (s: any) => {
     return { ...s, beats: beats.map((b: any, i: number) => (i === k ? { ...b, willyAfter: true } : b)) };
 };
 
+// ───── Photo helpers (Video Maker) ─────
+const loadImage = (src: string) => new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new window.Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+});
+const drawTo = (img: CanvasImageSource, w: number, h: number) => {
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w));
+    c.height = Math.max(1, Math.round(h));
+    const x = c.getContext('2d')!;
+    x.imageSmoothingEnabled = true;
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(img, 0, 0, c.width, c.height);
+    return c;
+};
+// small copy for the script-writing AI (it only reads the photo, the video keeps full quality)
+const shrinkForAI = async (src: string) => {
+    const img = await loadImage(src);
+    if (!img) return src;
+    const s = Math.min(1, 800 / Math.max(img.width, img.height));
+    return drawTo(img, img.width * s, img.height * s).toDataURL('image/jpeg', 0.7);
+};
+// dark blurred background copy: shrink to a tiny image, then scale back up (smooth = blur), then darken
+const makeBlurred = async (src: string) => {
+    const img = await loadImage(src);
+    if (!img) return src;
+    const tiny = drawTo(img, 48, (48 * img.height) / img.width);
+    const big = drawTo(tiny, 540, (540 * img.height) / img.width);
+    const x = big.getContext('2d')!;
+    x.fillStyle = 'rgba(0,0,0,0.55)';
+    x.fillRect(0, 0, big.width, big.height);
+    return big.toDataURL('image/jpeg', 0.8);
+};
+
 const slug = (s: any) => String(s || Date.now()).replace(/\s+/g, '_').replace(/[^\w-]/g, '').toLowerCase().slice(0, 40);
 
 const downloadBlob = (blob: Blob, name: string) => {
@@ -276,6 +312,13 @@ export default function Home() {
     const [scriptStatsList, setScriptStatsList] = useState('');
     const [scriptNotes, setScriptNotes] = useState('');
     const [scriptImages, setScriptImages] = useState<string[]>([]);
+    // pre-blurred dark copies for backgrounds (the frame-by-frame export can't do CSS blur)
+    const [photosBlur, setPhotosBlur] = useState<string[]>([]);
+    useEffect(() => {
+        let alive = true;
+        Promise.all(scriptImages.map(makeBlurred)).then((r) => { if (alive) setPhotosBlur(r); });
+        return () => { alive = false; };
+    }, [scriptImages]);
     const [photoFraming, setPhotoFraming] = useState<PhotoFraming[]>([]);
     const [cropIndex, setCropIndex] = useState<number | null>(null);
     const defaultFraming = (): PhotoFraming => ({ x: 50, y: 0, zoom: 1 });
@@ -331,10 +374,13 @@ export default function Home() {
         setWillyResult(null); // only the changed chunk is regenerated (the rest comes from the browser cache)
     };
     const willyLines = () => (scriptResult?.beats || []).map((b: any) => String(b?.line || '').trim()).filter(Boolean);
-    const buildProps = () =>
-        videoMode === 'willy' && willyResult
+    const buildProps = () => {
+        const r = videoMode === 'willy' && willyResult
             ? buildVideoProps(scriptResult, { captions: willyResult.captions, duration: willyResult.duration, audioUrl: null, beatTimes: willyResult.beatTimes }, scriptImages, photoFraming, undefined, willyResult.track)
             : buildVideoProps(scriptResult, narration!, scriptImages, photoFraming);
+        r.props.photosBlur = photosBlur.length === scriptImages.length ? photosBlur : undefined;
+        return r;
+    };
     const redoWilly = async (idx: number) => {
         setWillyBusy(`REDOING PART ${idx + 1}...`);
         try {
@@ -2986,14 +3032,14 @@ export default function Home() {
                                                         const img = new window.Image();
                                                         const url = URL.createObjectURL(file);
                                                         img.onload = () => {
-                                                            const MAX = 800;
+                                                            const MAX = 2160; // full quality for the video (sharp first 2 seconds); the AI gets a small copy
                                                             const scale = Math.min(1, MAX / Math.max(img.width, img.height));
                                                             const canvas = document.createElement('canvas');
                                                             canvas.width = img.width * scale;
                                                             canvas.height = img.height * scale;
                                                             canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
                                                             URL.revokeObjectURL(url);
-                                                            resolve(canvas.toDataURL('image/jpeg', 0.7));
+                                                            resolve(canvas.toDataURL('image/jpeg', 0.92));
                                                         };
                                                         img.src = url;
                                                     });
@@ -3101,7 +3147,7 @@ export default function Home() {
                                             // Browser calls Gemini directly: long scripts take longer than Vercel's 60s limit.
                                             const data = await writeScript({
                                                 statsList: scriptStatsList,
-                                                images: scriptImages,
+                                                images: await Promise.all(scriptImages.map(shrinkForAI)), // small copies: the AI only reads them
                                                 additionalNotes: scriptNotes,
                                                 length: scriptLength,
                                                 willy: videoMode === 'classic' && includeWilly,
@@ -3483,15 +3529,12 @@ export default function Home() {
                         })()}
                         <button
                             onClick={async () => {
-                                // Unlock AudioContext immediately on tap so iPhone Safari doesn't block after async loads.
-                                const AC: typeof AudioContext = (window as any).AudioContext || (window as any).webkitAudioContext;
-                                const actx = new AC();
-                                actx.resume().catch(() => undefined);
                                 setExportPct(0);
                                 try {
                                     const v = buildProps();
-                                    const { exportMp4 } = await import('@/components/video/exportMp4');
-                                    const r = await exportMp4(v.props, v.durationInFrames, (p) => setExportPct(Math.round(p * 100)), actx);
+                                    // Clean export: built frame by frame from the same composition as the preview (no screen recording).
+                                    const { exportMp4Clean } = await import('@/components/video/exportClean');
+                                    const r = await exportMp4Clean(v.props, v.durationInFrames, (p) => setExportPct(Math.round(p * 100)));
                                     const name = `wtf_${slug(scriptResult.title)}.${r.ext}`;
                                     const nav: any = navigator;
                                     const file = new File([r.blob], name, { type: r.blob.type });
@@ -3501,8 +3544,7 @@ export default function Home() {
                                     }
                                     if (!shared) downloadBlob(r.blob, name);
                                 } catch (e: any) {
-                                    actx.close().catch(() => undefined);
-                                    alert('MP4 export failed: ' + (e.message || e));
+                                    alert('MP4 export failed: ' + (e.message || e) + '\n\nUse Chrome (or Safari 26+). Tell Claude this exact message.');
                                 } finally {
                                     setExportPct(null);
                                 }
@@ -3511,9 +3553,33 @@ export default function Home() {
                             className="w-full mt-3 py-3 rounded-xl text-sm font-black text-white flex items-center justify-center gap-2 disabled:opacity-80"
                             style={{ background: BRAND.crimson, boxShadow: `0 0 30px ${BRAND.crimson}40` }}
                         >
-                            {exportPct !== null ? <><Loader2 className="animate-spin" size={14} /> RECORDING {exportPct}%: KEEP THIS TAB OPEN</> : <>⬇️ EXPORT MP4</>}
+                            {exportPct !== null ? <><Loader2 className="animate-spin" size={14} /> BUILDING MP4 {exportPct}%: KEEP THIS TAB OPEN</> : <>⬇️ EXPORT MP4</>}
                         </button>
-                        <p className="text-[10px] text-white/50 mt-2 text-center">Change photos / layout / transition on each beat, then reopen: free, Willy is not regenerated. Export records in real time (a 60s video takes ~60s).</p>
+                        <button
+                            onClick={async () => {
+                                // Backup: old real-time recorder (can freeze/drop frames). Kept until the clean export is proven.
+                                const AC: typeof AudioContext = (window as any).AudioContext || (window as any).webkitAudioContext;
+                                const actx = new AC();
+                                actx.resume().catch(() => undefined);
+                                setExportPct(0);
+                                try {
+                                    const v = buildProps();
+                                    const { exportMp4 } = await import('@/components/video/exportMp4');
+                                    const r = await exportMp4(v.props, v.durationInFrames, (p) => setExportPct(Math.round(p * 100)), actx);
+                                    downloadBlob(r.blob, `wtf_${slug(scriptResult.title)}_backup.${r.ext}`);
+                                } catch (e: any) {
+                                    actx.close().catch(() => undefined);
+                                    alert('Backup export failed: ' + (e.message || e));
+                                } finally {
+                                    setExportPct(null);
+                                }
+                            }}
+                            disabled={exportPct !== null}
+                            className="w-full mt-1 text-[10px] text-white/40 underline disabled:opacity-50"
+                        >
+                            backup export (old real-time recorder)
+                        </button>
+                        <p className="text-[10px] text-white/50 mt-2 text-center">Change photos / layout / transition on each beat, then reopen: free, Willy is not regenerated. The MP4 is built frame by frame (a 60s video takes ~1-3 min).</p>
                         {videoMode === 'willy' && willyResult && (
                             <div className="mt-3 rounded-xl p-2 space-y-1 max-h-40 overflow-y-auto" style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }}>
                                 <div className="text-[10px] font-black text-white/60 tracking-wider">WILLY PARTS (redo one if he misreads a word, ~$0.85 each)</div>
@@ -3558,14 +3624,14 @@ export default function Home() {
                                                 const img = new window.Image();
                                                 const url = URL.createObjectURL(file);
                                                 img.onload = () => {
-                                                    const MAX = 800;
+                                                    const MAX = 2160; // full quality for the video (sharp first 2 seconds); the AI gets a small copy
                                                     const scale = Math.min(1, MAX / Math.max(img.width, img.height));
                                                     const canvas = document.createElement('canvas');
                                                     canvas.width = img.width * scale;
                                                     canvas.height = img.height * scale;
                                                     canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
                                                     URL.revokeObjectURL(url);
-                                                    resolve(canvas.toDataURL('image/jpeg', 0.7));
+                                                    resolve(canvas.toDataURL('image/jpeg', 0.92));
                                                 };
                                                 img.src = url;
                                             });

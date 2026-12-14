@@ -38,6 +38,7 @@ export type WtfVideoProps = {
     mouth?: number[]; // lip-sync: mouth shape per video frame (0 closed, 1 small, 2 mid, 3 wide, 4 o)
     rig?: Rig; // Willy T expression poses (mouth erased) + mouth sprites
     willyTrack?: { segments: { src: string; from: number; to: number; start: number }[]; duration: number }; // Willy Narrates (Omni video + voice)
+    photosBlur?: string[]; // pre-blurred dark copy of each photo (frame-by-frame export can't do CSS blur)
 };
 
 const DEFAULT_FRAME: PhotoFraming = { x: 50, y: 0, zoom: 1 };
@@ -62,8 +63,12 @@ const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
 const clean = (w: string) => w.toLowerCase().replace(/[^\w'-]/g, "");
 
 // ───────────────────────── Pieces ─────────────────────────
-const Backdrop: React.FC<{ src: string | null; blur?: boolean }> = ({ src, blur }) =>
-    src ? (
+// Blurred backdrop: uses the pre-blurred copy when we have one (works in the frame-by-frame export),
+// falls back to CSS blur (preview only).
+const Backdrop: React.FC<{ src: string | null; blur?: boolean; blurSrc?: string | null }> = ({ src, blur, blurSrc }) =>
+    blur && blurSrc ? (
+        <Img src={blurSrc} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
+    ) : src ? (
         <Img
             src={src}
             style={{
@@ -160,14 +165,14 @@ const Impact: React.FC<{ src: string | null; framing?: PhotoFraming; callout: st
 };
 
 // Screenshot card: the GM's uploaded stat screenshot on a tilted card. No added text.
-const Clipping: React.FC<{ src: string | null; bg: string | null }> = ({ src, bg }) => {
+const Clipping: React.FC<{ src: string | null; bg: string | null; bgBlur?: string | null }> = ({ src, bg, bgBlur }) => {
     const frame = useCurrentFrame();
     const s = spring({ frame, fps: FPS, config: { damping: 14 } });
     const y = interpolate(s, [0, 1], [420, 0]);
     if (!src) return <PhotoZoom src={bg} callout={null} seed={1} dur={60} />;
     return (
         <AbsoluteFill>
-            <Backdrop src={bg} blur />
+            <Backdrop src={bg} blur blurSrc={bgBlur} />
             <div style={{
                 position: "absolute", left: 80, right: 80, top: 380, background: "#fff", borderRadius: 18, padding: 26,
                 boxShadow: "0 30px 90px rgba(0,0,0,0.65)", transform: `translateY(${y}px) rotate(-2.5deg)`,
@@ -234,7 +239,7 @@ const Still: React.FC<{ src: string | null; framing?: PhotoFraming }> = ({ src, 
 export const SPLIT = { topH: 1018, line: 6, botY: 1024, botH: 896 };
 // Willy video (720x1280) crop for the bottom panel: rows 170..990 scaled to the panel height, centered.
 export const WILLY_CROP = { y: 170, h: 820 };
-const STUDIO_BG = "/mascot/frames/F_studio_desk_v5.jpg";
+const STUDIO_BG = "/mascot/frames/studio_blur.jpg"; // pre-blurred + darkened F_studio_desk_v5
 type Track = NonNullable<WtfVideoProps["willyTrack"]>;
 const segAt = (track: Track, t: number) =>
     track.segments.find((s) => t >= s.start - 0.001 && t < s.start + (s.to - s.from) - 0.001) || track.segments[track.segments.length - 1];
@@ -262,7 +267,7 @@ const WillyFullLive: React.FC<{ track: Track; beatStart: number; dur: number; se
 };
 
 // Top panel of the split: the photo/screenshot shown whole on a blurred copy of itself.
-const TopPanel: React.FC<{ src: string | null; visual: string; dur: number }> = ({ src, visual, dur }) => {
+const TopPanel: React.FC<{ src: string | null; blurSrc?: string | null; visual: string; dur: number }> = ({ src, blurSrc, visual, dur }) => {
     const frame = useCurrentFrame();
     const impact = visual === "impact" || visual === "big_number" || visual === "counter_bars";
     const s = spring({ frame, fps: FPS, config: { damping: 9, mass: 0.5 } });
@@ -272,7 +277,9 @@ const TopPanel: React.FC<{ src: string | null; visual: string; dur: number }> = 
         <div style={{ position: "absolute", left: 0, top: 0, width: 1080, height: SPLIT.topH, overflow: "hidden", background: "#000" }}>
             {src ? (
                 <>
-                    <Img src={src} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", filter: "blur(28px) brightness(0.45)", transform: "scale(1.2)" }} />
+                    {blurSrc
+                        ? <Img src={blurSrc} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
+                        : <Img src={src} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", filter: "blur(28px) brightness(0.45)", transform: "scale(1.2)" }} />}
                     <Img src={src} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", transform: `scale(${scale})` }} />
                 </>
             ) : <Backdrop src={null} />}
@@ -281,15 +288,15 @@ const TopPanel: React.FC<{ src: string | null; visual: string; dur: number }> = 
     );
 };
 
-const SplitLive: React.FC<{ track: Track; beatStart: number; src: string | null; visual: string; dur: number }> = ({ track, beatStart, src, visual, dur }) => {
+const SplitLive: React.FC<{ track: Track; beatStart: number; src: string | null; blurSrc?: string | null; visual: string; dur: number }> = ({ track, beatStart, src, blurSrc, visual, dur }) => {
     const k = SPLIT.botH / WILLY_CROP.h; // px per Willy source px
     const w = 720 * k, h = 1280 * k;
     return (
         <AbsoluteFill style={{ background: "#000" }}>
-            <TopPanel src={src} visual={visual} dur={dur} />
+            <TopPanel src={src} blurSrc={blurSrc} visual={visual} dur={dur} />
             <div style={{ position: "absolute", left: 0, top: SPLIT.topH, width: 1080, height: SPLIT.line, background: "#fff" }} />
             <div style={{ position: "absolute", left: 0, top: SPLIT.botY, width: 1080, height: SPLIT.botH, overflow: "hidden" }}>
-                <Img src={STUDIO_BG} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", filter: "blur(24px) brightness(0.55)", transform: "scale(1.15)" }} />
+                <Img src={STUDIO_BG} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
                 <WillyVideo track={track} beatStart={beatStart} style={{ position: "absolute", left: (1080 - w) / 2, top: -WILLY_CROP.y * k, width: w, height: h }} />
             </div>
         </AbsoluteFill>
@@ -334,7 +341,7 @@ const Captions: React.FC<{ captions: Caption[]; emphasis: Set<string>; splitAt?:
 };
 
 // ───────────────────────── Composition ─────────────────────────
-export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, photoFraming, audioUrl, captions, willyClip, mouth, rig, willyTrack }) => {
+export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, photoFraming, audioUrl, captions, willyClip, mouth, rig, willyTrack, photosBlur }) => {
     const { fps } = useVideoConfig();
     const emphasis = React.useMemo(() => {
         const set = new Set<string>();
@@ -358,13 +365,14 @@ export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, photoFraming,
                 const photo = b.photo !== null && b.photo !== undefined ? photos[b.photo] || null : null;
                 const bg = photo || (pIdx >= 0 ? photos[pIdx] : null);
                 const framing = pIdx >= 0 ? photoFraming?.[pIdx] || DEFAULT_FRAME : DEFAULT_FRAME;
+                const blurSrc = pIdx >= 0 ? photosBlur?.[pIdx] || null : null;
                 let content: React.ReactNode;
                 const still = !b.willy && b.visual === "none";
                 if (willyTrack && b.layout === "willy") content = <WillyFullLive track={willyTrack} beatStart={b.start} dur={dur} seed={i} />;
-                else if (willyTrack && b.layout === "split") content = <SplitLive track={willyTrack} beatStart={b.start} src={bg} visual={b.visual} dur={dur} />;
+                else if (willyTrack && b.layout === "split") content = <SplitLive track={willyTrack} beatStart={b.start} src={bg} blurSrc={blurSrc} visual={b.visual} dur={dur} />;
                 else if (!willyTrack && b.willy) content = rig ? <WillyRig rig={rig} mood={b.mood} mouth={mouth || []} from={from} dur={dur} seed={i} /> : <Willy src={willyClip} dur={dur} />;
                 else if (still) content = <Still src={bg} framing={framing} />;
-                else if (b.visual === "clipping") content = <Clipping src={photo} bg={bg} />;
+                else if (b.visual === "clipping") content = <Clipping src={photo} bg={bg} bgBlur={blurSrc} />;
                 else if (b.visual === "impact" || b.visual === "big_number" || b.visual === "counter_bars") content = <Impact src={bg} framing={framing} callout={b.callout} />;
                 else content = <PhotoZoom src={bg} framing={framing} callout={b.callout} seed={i} dur={dur} />;
                 const tr = willyTrack ? (b.transition || defaultTransition(b.layout)) : still ? "cut" : "zoom";

@@ -17,7 +17,8 @@
     "@google/generative-ai": "^0.11.1",
     "@google/genai": "^1.0.0",
     "remotion": "^4.0.0",
-    "@remotion/player": "^4.0.0"
+    "@remotion/player": "^4.0.0",
+    "@remotion/web-renderer": "^4.0.0"
   },
   "devDependencies": {
     "typescript": "^5",
