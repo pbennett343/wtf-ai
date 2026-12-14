@@ -3,37 +3,30 @@ import { NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-// Video lengths (GM, Dec 13). Willy speaks ~2.4 words/second (~145 wpm). Willy Narrates parts are <=10s each.
-type LengthKey = "s10" | "s20" | "s30" | "s40" | "s60" | "s70" | "s90" | "s120" | "m2_5" | "m5plus";
-const LEN: Record<LengthKey, { label: string; min: number; max: number }> = {
-    s10: { label: "10 seconds", min: 8, max: 12 },
-    s20: { label: "20 seconds", min: 18, max: 22 },
-    s30: { label: "30 seconds", min: 28, max: 32 },
-    s40: { label: "40 seconds", min: 38, max: 43 },
-    s60: { label: "~61 seconds (TikTok payouts)", min: 58, max: 64 },
-    s70: { label: "70 seconds", min: 68, max: 73 },
-    s90: { label: "90 seconds", min: 87, max: 93 },
-    s120: { label: "2 minutes", min: 115, max: 125 },
-    m2_5: { label: "2 to 5 minutes", min: 150, max: 300 },
-    m5plus: { label: "5+ minutes", min: 300, max: 360 },
+// Video lengths (GM, Dec 13): picked in 10-second steps (Willy parts are exactly 10s). Willy speaks ~2.2-2.4 words/second.
+const OLD_KEYS: Record<string, number> = { short: 30, standard: 60, long: 330, s10: 10, s20: 20, s30: 30, s40: 40, s60: 60, s70: 70, s90: 90, s120: 120, m2_5: 210, m5plus: 330 };
+const parseLength = (v: any): number => {
+    const m = /^sec(\d+)$/.exec(String(v || ""));
+    const n = m ? Number(m[1]) : OLD_KEYS[String(v)] || 60;
+    return Math.max(10, Math.min(600, n));
 };
-const OLD_KEYS: Record<string, LengthKey> = { short: "s30", standard: "s60", long: "m5plus" };
-const lengthSpec = (k: LengthKey) => {
-    const { label, min, max } = LEN[k];
-    const countdown = min >= 150;
-    const tiny = max <= 22;
+const lengthSpec = (n: number) => {
+    const countdown = n >= 150;
+    const tiny = n <= 20;
+    const min = n === 60 ? 60 : Math.max(8, n - 3);
+    const max = n === 60 ? 64 : n + 2;
     return {
-        label,
+        label: n < 120 ? `${n} seconds` : `${+(n / 60).toFixed(1)} minutes`,
         countdown,
-        seconds: `${min}-${max} seconds${min >= 58 && min < 150 ? " (never go over the top of this range)" : ""}`,
-        words: `about ${Math.round(min * 2.4)}-${Math.round(max * 2.4)} spoken words TOTAL (Willy speaks ~145 words per minute). Count them: more words = over time`,
-        beats: `${Math.max(3, Math.round(min / 3.5))}-${Math.max(4, Math.round(max / 3))} beats`,
-        cameos: max <= 32 ? "1" : max <= 125 ? "1-2" : "3-5",
+        seconds: `${min}-${max} seconds (never go over the top of this range)`,
+        words: `about ${Math.round(min * 2.2)}-${Math.round(max * 2.3)} spoken words TOTAL (Willy speaks ~2.3 words per second). Count them: more words = over time`,
+        beats: `${Math.max(2, Math.round(n / 3.5))}-${Math.max(3, Math.round(n / 3))} beats`,
+        cameos: n <= 30 ? "1" : n <= 120 ? "1-2" : "3-5",
         structure: tiny
             ? `Hook: the craziest stat with its number -> one line that lands it -> a short loop line back to the start.`
             : countdown
                 ? `COUNTDOWN format ("Top 10 ..."). Hook (0-2s) teasing #1 without revealing it -> #10 down to #1, each item crazier than the last (ESCALATION / stair-stepping). Each item: name it, the number, why it's insane, a one-line Willy reaction. Re-hook every ~45s ("and it only gets crazier"). #1 is the payoff. End with a comment trigger.`
-                : `Hook (0-2s): the craziest stat with its number -> why it's insane (2-8s) -> the other stats word-for-word with only the context needed to land them -> ${max >= 40 ? "midpoint re-hook (the next most surprising number) -> " : ""}payoff -> closer that loops back into the opening line.`,
+                : `Hook (0-2s): the craziest stat with its number -> why it's insane (2-8s) -> the other stats word-for-word with only the context needed to land them -> ${n >= 40 ? "midpoint re-hook (the next most surprising number) -> " : ""}payoff -> closer that loops back into the opening line.`,
     };
 };
 
@@ -55,8 +48,9 @@ export async function POST(req: Request) {
         const { statsList, images, additionalNotes } = body;
         const withWilly = body.willy === true; // GM switch: Willy T on-screen cameos (off until real lip-sync)
         const willyMode = body.mode === "willy"; // Willy Narrates: Willy reads every line on camera; layout per beat
-        const length: LengthKey = (body.length in LEN ? body.length : OLD_KEYS[body.length] || "s60") as LengthKey;
-        const L = lengthSpec(length);
+        const lengthSec = parseLength(body.length);
+        const length = `sec${lengthSec}`;
+        const L = lengthSpec(lengthSec);
         const photoCount = Array.isArray(images) ? images.length : 0;
 
         if (!statsList && photoCount === 0) {

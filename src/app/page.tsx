@@ -305,7 +305,7 @@ export default function Home() {
     const [scriptResult, setScriptResult] = useState<any>(null);
     const [scriptError, setScriptError] = useState('');
     const [showFullScript, setShowFullScript] = useState(false);
-    const [scriptLength, setScriptLength] = useState<string>('s60');
+    const [scriptLength, setScriptLength] = useState<string>('sec60');
     const [includeWilly, setIncludeWilly] = useState(false); // Willy T on-screen cameos: off until real lip-sync
     // Willy Narrates (default): Omni video of Willy reads the whole script; layouts switch photo / split / willy per beat.
     const [videoMode, setVideoMode] = useState<'willy' | 'classic'>('willy');
@@ -3036,31 +3036,24 @@ export default function Home() {
                                 {/* Video Length */}
                                 <div className="space-y-1">
                                     <label className="text-[10px] uppercase font-bold text-white/40 tracking-wider">Video Length</label>
-                                    <div className="grid grid-cols-5 gap-1.5">
-                                        {([
-                                            { k: 's10', t: '10s', c: '$0.70', w: '~1 min' },
-                                            { k: 's20', t: '20s', c: '$1.40', w: '~2 min' },
-                                            { k: 's30', t: '30s', c: '$2.10', w: '~2 min' },
-                                            { k: 's40', t: '40s', c: '$2.80', w: '~3 min' },
-                                            { k: 's60', t: '61s', c: '$4.50', w: '~5 min' },
-                                            { k: 's70', t: '70s', c: '$5.20', w: '~5 min' },
-                                            { k: 's90', t: '90s', c: '$6.70', w: '~7 min' },
-                                            { k: 's120', t: '2 min', c: '$9', w: '~10 min' },
-                                            { k: 'm2_5', t: '2-5 min', c: '$9-21', w: '10-25 min' },
-                                            { k: 'm5plus', t: '5+ min', c: '$21+', w: '25+ min' },
-                                        ] as const).map((o) => (
-                                            <button
-                                                key={o.k}
-                                                onClick={() => setScriptLength(o.k)}
-                                                className="rounded-lg p-1.5 text-center transition-all"
-                                                style={{ background: scriptLength === o.k ? BRAND.crimson : BRAND.navyDark, border: `1px solid ${scriptLength === o.k ? BRAND.crimson : BRAND.navyLight + '40'}` }}
-                                            >
-                                                <div className="text-xs font-black text-white">{o.t}</div>
-                                                {videoMode === 'willy' && <div className="text-[8px] text-white/60 leading-tight">{o.c} · {o.w}</div>}
-                                            </button>
-                                        ))}
-                                    </div>
-                                    {videoMode === 'willy' && <p className="text-[9px] text-white/40">Willy cost + wait to generate. Keep the tab open while he generates. Edits after that are free.</p>}
+                                    <select
+                                        value={scriptLength}
+                                        onChange={(e) => setScriptLength(e.target.value)}
+                                        className="w-full rounded-lg p-2 text-xs font-bold text-white focus:outline-none"
+                                        style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.crimson}80` }}
+                                    >
+                                        {[10, 20, 30, 40, 50, 60, 70, 80, 90, 120, 150, 180, 240, 300, 360].map((n) => {
+                                            const parts = Math.ceil(n / 9); // Willy speaks ~9s per 10s part
+                                            const name = n < 120 ? `${n} sec` : `${n / 60} min`;
+                                            const tag = n === 60 ? ' (TikTok: lands ~1:01)' : n >= 150 ? ' (Top 10 countdown)' : '';
+                                            return (
+                                                <option key={n} value={`sec${n}`}>
+                                                    {videoMode === 'willy' ? `${name}${tag} · ${parts} Willy part${parts > 1 ? 's' : ''} · ~$${(parts * 0.7).toFixed(2)} · ~${Math.max(1, Math.round(parts * 0.75))} min wait` : `${name}${tag}`}
+                                                </option>
+                                            );
+                                        })}
+                                    </select>
+                                    {videoMode === 'willy' && <p className="text-[9px] text-white/40">Willy is made in 10-second parts (~$0.70 each), one after another. Keep the tab open while he generates. Edits after that are free.</p>}
                                 </div>
 
                                 {/* Video style */}

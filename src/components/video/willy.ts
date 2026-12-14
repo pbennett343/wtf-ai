@@ -15,7 +15,7 @@ export const WILLY_ANCHOR = {
 };
 
 const API = "https://generativelanguage.googleapis.com/v1beta/interactions";
-const MAX_WORDS = 20; // ~8.5s of Willy talking (continuations are capped at 10s by Google)
+const MAX_WORDS = 22; // ~9s of Willy talking; every part is a flat 10s (Google caps continuations at 10s)
 const MAX_SECONDS = 10; // Omni: "Extension duration ... exceeds maximum duration 10 seconds"
 const WPS = 2.4; // Willy's pace, words per second (measured ~150 wpm)
 
@@ -48,7 +48,8 @@ export function chunkBeats(lines: string[]): WillyChunk[] {
         if (!cur.length) return;
         const text = cur.map((i) => lines[i].trim()).join(" ");
         const n = text.split(/\s+/).filter(Boolean).length;
-        out.push({ idx: out.length, beatIdx: cur, text, spoken: toSpoken(text), seconds: Math.max(4, Math.min(MAX_SECONDS, Math.ceil(n / WPS + 1.5))) });
+        out.push({ idx: out.length, beatIdx: cur, text, spoken: toSpoken(text), seconds: MAX_SECONDS }); // GM: clean 10s parts (leftover silence is trimmed); n kept for future tuning
+        void n;
         cur = []; words = 0;
     };
     lines.forEach((l, i) => {
