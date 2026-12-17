@@ -8,6 +8,7 @@ import type { PhotoFraming } from "@/components/video/WtfVideo";
 import { makeWillyTrack, chunkBeats, type WillyResult } from "@/components/video/willy";
 import { writeScript } from "@/lib/scriptWriter";
 import { saveProject, loadProject, clearProject, type SavedProject } from "@/lib/autosave";
+import { exactCaptions } from "@/lib/wordTiming";
 import ChartRenderer from "@/components/ChartRenderer";
 import {
     Type,
@@ -68,6 +69,7 @@ const BRAND = {
 
 const VISUAL_LABELS: Record<string, string> = {
     photo_callout: '📷 Photo zoom',
+    zoom_out: '🔎 Zoom out',
     impact: '💥 Impact zoom',
     clipping: '🖼️ Screenshot card',
     none: '⏸ None (still)',
@@ -437,6 +439,25 @@ export default function Home() {
         setWillyResult(null); // only the changed chunk is regenerated (the rest comes from the browser cache)
     };
     const willyLines = () => (scriptResult?.beats || []).map((b: any) => String(b?.line || '').trim()).filter(Boolean);
+    // Add / remove boxes (GM, Dec 17). New lines get voiced on the next Make Video (only changed lines cost anything).
+    const withFull = (s: any, beats: any[]) => ({ ...s, beats, fullScript: beats.map((x: any) => String(x.line || '').trim()).filter(Boolean).join(' ') });
+    const addBeatAfter = (id: number) => {
+        setScriptResult((prev: any) => {
+            if (!prev?.beats) return prev;
+            const beats = [...prev.beats];
+            const i = beats.findIndex((x: any) => x.id === id);
+            const nid = Math.max(0, ...beats.map((x: any) => Number(x.id) || 0)) + 1;
+            beats.splice(i + 1, 0, { id: nid, section: 'Added', line: '', visual: 'photo_callout', photo: null, callout: null, emphasis: [], willyAfter: false, willyMood: null, layout: 'photo', captions: true });
+            return withFull(prev, beats);
+        });
+        setNarration(null);
+        setWillyResult(null);
+    };
+    const removeBeat = (id: number) => {
+        setScriptResult((prev: any) => (prev?.beats ? withFull(prev, prev.beats.filter((x: any) => x.id !== id)) : prev));
+        setNarration(null);
+        setWillyResult(null);
+    };
     // Willy clip breaks (2-3 lines per clip): beat id -> clip number that ends after it
     const willyBreaks = (() => {
         const m = new Map<number, number>();
@@ -534,7 +555,23 @@ export default function Home() {
             parts.push(pcm[k], gapBytes);
             t += dur + GAP;
         });
-        return { blob: makeWav(parts), captions, duration: t, beatTimes, mouth: mouthLevels(parts), timingSource: 'per-beat' };
+        // Exact caption timing (option A): Google Speech-to-Text word times, matched to the exact script words.
+        // Falls back to the estimated timing above if the service isn't available.
+        let finalCaptions = captions;
+        let timingSource = 'estimated';
+        try {
+            onStatus?.('TIMING CAPTIONS (exact)...');
+            const total = parts.reduce((n, p) => n + p.length, 0);
+            const merged = new Uint8Array(total);
+            let pos = 0;
+            parts.forEach((p) => { merged.set(p, pos); pos += p.length; });
+            const exact = await exactCaptions(merged, SR, beatTimes, lines, process.env.NEXT_PUBLIC_GOOGLE_SPEECH_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY || '');
+            if (exact && exact.length) { finalCaptions = exact; timingSource = 'exact (Google speech-to-text)'; }
+        } catch (e: any) {
+            console.warn('Exact caption timing failed, using estimate:', e);
+            timingSource = `estimated (speech-to-text: ${String(e?.message || e).slice(0, 120)})`;
+        }
+        return { blob: makeWav(parts), captions: finalCaptions, duration: t, beatTimes, mouth: mouthLevels(parts), timingSource };
     };
 
     // Matchup Overlay State
@@ -3329,9 +3366,16 @@ export default function Home() {
                                                 <div className="rounded-xl p-3 space-y-1" style={{ background: BRAND.navy, border: '1px solid rgba(255,255,255,0.07)' }}>
                                                     <div className="flex items-center justify-between gap-2">
                                                         <span className="text-[10px] font-black uppercase tracking-wider" style={{ color: BRAND.crimson }}>{b.id}. {b.section}</span>
-                                                        <span className="text-[10px] text-white/40 font-mono text-right">
-                                                            {VISUAL_LABELS[b.visual] || b.visual}{b.photo !== null && b.photo !== undefined ? ` · photo ${b.photo}` : ''}{b.callout ? ` · ${b.callout}` : ''}
+                                                        <span className="flex items-center gap-1.5">
+                                                            <label className="flex items-center gap-1 text-[10px] font-black text-white/70 cursor-pointer" title="Show captions for this box">
+                                                                <input type="checkbox" checked={b.captions !== false} onChange={(e) => updateBeat(b.id, { captions: e.target.checked })} /> CC
+                                                            </label>
+                                                            <button onClick={() => addBeatAfter(b.id)} className="text-[10px] font-black text-white/80 px-1.5 py-0.5 rounded" style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }} title="Add a box below">+ BOX</button>
+                                                            <button onClick={() => { if (confirm('Remove this box?')) removeBeat(b.id); }} className="text-[10px] font-black text-white/80 px-1.5 py-0.5 rounded" style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }} title="Remove this box">✕</button>
                                                         </span>
+                                                    </div>
+                                                    <div className="text-[9px] text-white/40 font-mono -mt-0.5">
+                                                        {VISUAL_LABELS[b.visual] || b.visual}{b.photo !== null && b.photo !== undefined ? ` · photo ${b.photo}` : ''}{b.captions === false ? ' · captions off' : ''}
                                                     </div>
                                                     <textarea
                                                         value={b.line || ''}
@@ -3732,6 +3776,9 @@ export default function Home() {
                             backup export (old real-time recorder)
                         </button>
                         <p className="text-[10px] text-white/50 mt-2 text-center">Change photos / layout / transition on each beat, then reopen: free, Willy is not regenerated. The MP4 is built frame by frame (a 60s video takes ~1-3 min).</p>
+                        {videoMode === 'classic' && narration && !ownVoice && (
+                            <p className="text-[10px] text-center mt-1" style={{ color: narration.timingSource.startsWith('exact') ? '#86efac' : '#FFD60A' }}>Captions: {narration.timingSource}</p>
+                        )}
                         {videoMode === 'willy' && willyResult && (
                             <div className="mt-3 rounded-xl p-2 space-y-1" style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }}>
                                 <div className="text-[10px] font-black text-white/60 tracking-wider">WILLY PARTS (redo one if he misreads a word, ~$0.70 each)</div>

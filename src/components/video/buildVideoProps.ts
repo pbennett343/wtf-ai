@@ -61,6 +61,7 @@ export function buildVideoProps(
         end: i < beats.length - 1 ? starts[i + 1] : Math.max(end, starts[i] + 0.5),
         layout: b.layout ? String(b.layout) : undefined,
         transition: b.transition ? String(b.transition) : undefined,
+        noCaptions: b.captions === false,
     }));
 
     return {
@@ -69,7 +70,11 @@ export function buildVideoProps(
             photos,
             photoFraming,
             audioUrl: narration.audioUrl || null,
-            captions: narration.captions || [],
+            captions: (narration.captions || []).filter((c) => {
+                // per-box CC toggle (GM, Dec 17): hide captions that start inside a box with captions off
+                const box = vBeats.find((x) => c.start >= x.start - 0.01 && c.start < x.end);
+                return !box || !box.noCaptions;
+            }),
             hookText: String(script?.hookText || ""),
             willyClip,
             mouth: (narration.mouth || []).map((lv, f) => {

@@ -28,6 +28,7 @@ export type VideoBeat = {
     end: number; // seconds
     layout?: string; // Willy Narrates: photo | split | willy
     transition?: string; // cut | zoom | whip
+    noCaptions?: boolean; // per-box CC toggle off
 };
 
 export type PhotoFraming = { x: number; y: number; zoom: number };
@@ -139,11 +140,13 @@ const Callout: React.FC<{ kind: string }> = ({ kind }) => {
     return null;
 };
 
-const PhotoZoom: React.FC<{ src: string | null; framing?: PhotoFraming; callout: string | null; seed: number; dur: number }> = ({ src, framing, callout, seed, dur }) => {
+const PhotoZoom: React.FC<{ src: string | null; framing?: PhotoFraming; callout: string | null; seed: number; dur: number; zoomOut?: boolean }> = ({ src, framing, callout, seed, dur, zoomOut }) => {
     const frame = useCurrentFrame();
     const p = frame / Math.max(1, dur);
-    const scale = interpolate(p, [0, 1], [1.06, 1.22]);
-    const dx = (seed % 2 === 0 ? 1 : -1) * interpolate(p, [0, 1], [0, 28]);
+    // zoom in: 1.06 -> 1.22 with a slight drift. zoom out (GM, Dec 17): starts tight on the face, pulls back to the full frame
+    // (never below 1, so no blank edges).
+    const scale = zoomOut ? interpolate(p, [0, 1], [1.28, 1.0], { ...clamp, easing: Easing.out(Easing.quad) }) : interpolate(p, [0, 1], [1.06, 1.22]);
+    const dx = zoomOut ? 0 : (seed % 2 === 0 ? 1 : -1) * interpolate(p, [0, 1], [0, 28]);
     return (
         <AbsoluteFill style={{ overflow: "hidden", background: "#000" }}>
             {src ? (
@@ -287,7 +290,7 @@ const TopPanel: React.FC<{ src: string | null; blurSrc?: string | null; visual: 
     const frame = useCurrentFrame();
     const impact = visual === "impact" || visual === "big_number" || visual === "counter_bars";
     const s = spring({ frame, fps: FPS, config: { damping: 9, mass: 0.5 } });
-    const scale = impact ? interpolate(s, [0, 1], [1.25, 1]) : interpolate(frame, [0, Math.max(1, dur)], [1, 1.05], clamp);
+    const scale = impact ? interpolate(s, [0, 1], [1.25, 1]) : visual === "zoom_out" ? interpolate(frame, [0, Math.max(1, dur)], [1.1, 1], clamp) : interpolate(frame, [0, Math.max(1, dur)], [1, 1.05], clamp);
     const flash = impact ? interpolate(frame, [0, 4], [0.5, 0], clamp) : 0;
     return (
         <div style={{ position: "absolute", left: 0, top: 0, width: 1080, height: SPLIT.topH, overflow: "hidden", background: "#000" }}>
@@ -393,7 +396,7 @@ export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, photoFraming,
                 else if (still) content = <Still src={bg} framing={framing} />;
                 else if (b.visual === "clipping") content = <Clipping src={photo} bg={bg} bgBlur={blurSrc} />;
                 else if (b.visual === "impact" || b.visual === "big_number" || b.visual === "counter_bars") content = <Impact src={bg} framing={framing} callout={b.callout} />;
-                else content = <PhotoZoom src={bg} framing={framing} callout={b.callout} seed={i} dur={dur} />;
+                else content = <PhotoZoom src={bg} framing={framing} callout={b.callout} seed={i} dur={dur} zoomOut={b.visual === "zoom_out"} />;
                 const tr = willyTrack ? (b.transition || defaultTransition(b.layout)) : still ? "cut" : "zoom";
                 return (
                     <Sequence key={`${b.id}-${i}`} from={from} durationInFrames={dur}>
