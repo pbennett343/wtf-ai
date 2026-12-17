@@ -31,7 +31,7 @@ export type VideoBeat = {
     noCaptions?: boolean; // per-box CC toggle off
 };
 
-export type PhotoFraming = { x: number; y: number; zoom: number };
+export type PhotoFraming = { x: number; y: number; zoom: number; tall?: boolean }; // tall = "Tallify" (whole photo moved up + blurred copy behind)
 
 export type Caption = { text: string; start: number; end: number };
 
@@ -51,6 +51,9 @@ export type WtfVideoProps = {
 };
 
 const DEFAULT_FRAME: PhotoFraming = { x: 50, y: 0, zoom: 1 };
+// "Tallify" (GM, Dec 17): show the WHOLE photo, moved up into the safe area (below the platform's top UI, above the
+// captions and bottom buttons), with a blurred dark copy of the same photo filling the 9:16 frame behind it.
+export const TALL_BOX = { top: 200, h: 960 };
 // Zooms push in toward the TOP of the frame where faces are (GM, Dec 17), following the GM's crop:
 // crop at top -> zoom toward 20% from the top, center crop -> 35%, bottom crop -> 50%. Scale is always >= 1, so no blank edges.
 // Horizontal stays centered so the side-to-side pan / impact shake can never expose a blank edge.
@@ -98,6 +101,19 @@ const Backdrop: React.FC<{ src: string | null; blur?: boolean; blurSrc?: string 
         <AbsoluteFill style={{ background: `radial-gradient(circle at 50% 40%, ${NAVY} 0%, #14142b 75%)` }} />
     );
 
+// One photo filling the 9:16 frame: normal = cropped cover (GM's crop), Tallify = whole photo up top on a blurred copy.
+const FramedImg: React.FC<{ src: string; framing?: PhotoFraming; blurSrc?: string | null }> = ({ src, framing, blurSrc }) => {
+    if (!framing?.tall) return <Img src={src} style={frameImgStyle(framing)} />;
+    return (
+        <>
+            <Backdrop src={src} blur blurSrc={blurSrc} />
+            <div style={{ position: "absolute", left: 0, right: 0, top: TALL_BOX.top, height: TALL_BOX.h }}>
+                <Img src={src} style={{ width: "100%", height: "100%", objectFit: "contain", objectPosition: "50% 0%", display: "block" }} />
+            </div>
+        </>
+    );
+};
+
 // Shapes only — no letters or numbers.
 const Callout: React.FC<{ kind: string }> = ({ kind }) => {
     const frame = useCurrentFrame();
@@ -140,7 +156,7 @@ const Callout: React.FC<{ kind: string }> = ({ kind }) => {
     return null;
 };
 
-const PhotoZoom: React.FC<{ src: string | null; framing?: PhotoFraming; callout: string | null; seed: number; dur: number; zoomOut?: boolean }> = ({ src, framing, callout, seed, dur, zoomOut }) => {
+const PhotoZoom: React.FC<{ src: string | null; framing?: PhotoFraming; blurSrc?: string | null; callout: string | null; seed: number; dur: number; zoomOut?: boolean }> = ({ src, framing, blurSrc, callout, seed, dur, zoomOut }) => {
     const frame = useCurrentFrame();
     const p = frame / Math.max(1, dur);
     // zoom in: 1.06 -> 1.22 with a slight drift. zoom out (GM, Dec 17): starts tight on the face, pulls back to the full frame
@@ -151,7 +167,7 @@ const PhotoZoom: React.FC<{ src: string | null; framing?: PhotoFraming; callout:
         <AbsoluteFill style={{ overflow: "hidden", background: "#000" }}>
             {src ? (
                 <AbsoluteFill style={{ transform: `scale(${scale}) translateX(${dx}px)`, transformOrigin: zoomOrigin(framing) }}>
-                    <Img src={src} style={frameImgStyle(framing)} />
+                    <FramedImg src={src} framing={framing} blurSrc={blurSrc} />
                 </AbsoluteFill>
             ) : (
                 <Backdrop src={null} />
@@ -162,7 +178,7 @@ const PhotoZoom: React.FC<{ src: string | null; framing?: PhotoFraming; callout:
 };
 
 // Impact zoom: hard slam-in + shake + flash, for the big-number moments (the number itself shows in the captions).
-const Impact: React.FC<{ src: string | null; framing?: PhotoFraming; callout: string | null }> = ({ src, framing, callout }) => {
+const Impact: React.FC<{ src: string | null; framing?: PhotoFraming; blurSrc?: string | null; callout: string | null }> = ({ src, framing, blurSrc, callout }) => {
     const frame = useCurrentFrame();
     const s = spring({ frame, fps: FPS, config: { damping: 9, mass: 0.5 } });
     const scale = interpolate(s, [0, 1], [1.7, 1.25]) + frame * 0.002;
@@ -172,7 +188,7 @@ const Impact: React.FC<{ src: string | null; framing?: PhotoFraming; callout: st
         <AbsoluteFill style={{ overflow: "hidden", background: "#000" }}>
             {src ? (
                 <AbsoluteFill style={{ transform: `translate(${shake}px, ${-shake * 0.5}px) scale(${scale})`, transformOrigin: zoomOrigin(framing) }}>
-                    <Img src={src} style={frameImgStyle(framing)} />
+                    <FramedImg src={src} framing={framing} blurSrc={blurSrc} />
                 </AbsoluteFill>
             ) : (
                 <Backdrop src={null} />
@@ -246,9 +262,9 @@ const WillyRig: React.FC<{ rig: Rig; mood: string; mouth: number[]; from: number
 };
 
 // No animation: the photo just sits there.
-const Still: React.FC<{ src: string | null; framing?: PhotoFraming }> = ({ src, framing }) => (
+const Still: React.FC<{ src: string | null; framing?: PhotoFraming; blurSrc?: string | null }> = ({ src, framing, blurSrc }) => (
     <AbsoluteFill style={{ overflow: "hidden", background: "#000" }}>
-        {src ? <Img src={src} style={frameImgStyle(framing)} /> : <Backdrop src={null} />}
+        {src ? <FramedImg src={src} framing={framing} blurSrc={blurSrc} /> : <Backdrop src={null} />}
     </AbsoluteFill>
 );
 
@@ -393,10 +409,10 @@ export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, photoFraming,
                 if (willyTrack && b.layout === "willy") content = <WillyFullLive track={willyTrack} beatStart={b.start} dur={dur} seed={i} />;
                 else if (willyTrack && b.layout === "split") content = <SplitLive track={willyTrack} beatStart={b.start} src={bg} blurSrc={blurSrc} visual={b.visual} dur={dur} />;
                 else if (!willyTrack && b.willy) content = rig ? <WillyRig rig={rig} mood={b.mood} mouth={mouth || []} from={from} dur={dur} seed={i} /> : <Willy src={willyClip} dur={dur} />;
-                else if (still) content = <Still src={bg} framing={framing} />;
+                else if (still) content = <Still src={bg} framing={framing} blurSrc={blurSrc} />;
                 else if (b.visual === "clipping") content = <Clipping src={photo} bg={bg} bgBlur={blurSrc} />;
-                else if (b.visual === "impact" || b.visual === "big_number" || b.visual === "counter_bars") content = <Impact src={bg} framing={framing} callout={b.callout} />;
-                else content = <PhotoZoom src={bg} framing={framing} callout={b.callout} seed={i} dur={dur} zoomOut={b.visual === "zoom_out"} />;
+                else if (b.visual === "impact" || b.visual === "big_number" || b.visual === "counter_bars") content = <Impact src={bg} framing={framing} blurSrc={blurSrc} callout={b.callout} />;
+                else content = <PhotoZoom src={bg} framing={framing} blurSrc={blurSrc} callout={b.callout} seed={i} dur={dur} zoomOut={b.visual === "zoom_out"} />;
                 const tr = willyTrack ? (b.transition || defaultTransition(b.layout)) : still ? "cut" : "zoom";
                 return (
                     <Sequence key={`${b.id}-${i}`} from={from} durationInFrames={dur}>

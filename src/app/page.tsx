@@ -3700,6 +3700,10 @@ export default function Home() {
                                     <span className="w-9 text-right text-white/60">{fr.zoom.toFixed(1)}x</span>
                                 </div>
                             </div>
+                            <label className="flex items-center justify-between gap-2 rounded-lg p-2 cursor-pointer text-[11px]" style={{ background: BRAND.navyDark }}>
+                                <span className="font-black text-white">↕ Tallify <span className="font-normal text-white/60">whole photo moved up, blurred copy behind</span></span>
+                                <input type="checkbox" checked={!!fr.tall} onChange={(e) => setFramingAt(cropIndex, { tall: e.target.checked })} className="w-4 h-4 accent-[#b42434]" />
+                            </label>
                             <div className="grid grid-cols-4 gap-1.5 pt-1 text-[10px] font-bold">
                                 <button onClick={() => setFramingAt(cropIndex, { x: 50, y: 0, zoom: 1 })} className="py-1.5 rounded text-white" style={{ background: BRAND.navyDark }}>Top (default)</button>
                                 <button onClick={() => setFramingAt(cropIndex, { x: 50, y: 50 })} className="py-1.5 rounded text-white/80" style={{ background: BRAND.navyDark }}>Center</button>
@@ -3855,12 +3859,19 @@ export default function Home() {
                                     return (
                                         <div key={i} className="rounded-xl overflow-hidden bg-black/50 border border-white/10 flex flex-col">
                                             <div className="relative w-full aspect-[9/16] bg-black overflow-hidden cursor-pointer" onClick={() => setCropIndex(i)}>
+                                                {fr.tall ? (
+                                                    <>
+                                                        <img src={img} alt="" className="absolute inset-0 w-full h-full object-cover" style={{ filter: 'blur(10px) brightness(0.45)', transform: 'scale(1.15)' }} />
+                                                        <img src={img} alt={`Photo ${i}`} className="absolute left-0 right-0 w-full object-contain" style={{ top: `${(200 / 1920) * 100}%`, height: `${(960 / 1920) * 100}%`, objectPosition: '50% 0%' }} />
+                                                    </>
+                                                ) : (
                                                 <img
                                                     src={img}
                                                     alt={`Photo ${i}`}
                                                     className="w-full h-full object-cover"
                                                     style={{ objectPosition: `${fr.x}% ${fr.y}%`, transform: fr.zoom !== 1 ? `scale(${fr.zoom})` : undefined, transformOrigin: `${fr.x}% ${fr.y}%` }}
                                                 />
+                                                )}
                                                 <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md text-xs font-black text-white shadow" style={{ background: BRAND.crimson }}>
                                                     #{i}
                                                 </span>
@@ -3872,6 +3883,12 @@ export default function Home() {
                                                 <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/75 text-white/90 text-[10px] font-bold">
                                                     Crop
                                                 </span>
+                                                <button
+                                                    onClick={(e) => { e.stopPropagation(); setFramingAt(i, { tall: !fr.tall }); }}
+                                                    className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded text-[10px] font-black"
+                                                    style={{ background: fr.tall ? '#FFD60A' : 'rgba(0,0,0,0.75)', color: fr.tall ? '#000' : 'rgba(255,255,255,0.9)' }}
+                                                    title="Tallify: whole photo moved up, blurred copy behind (9:16 friendly)"
+                                                >↕ TALLIFY{fr.tall ? ' ON' : ''}</button>
                                             </div>
                                         </div>
                                     );
