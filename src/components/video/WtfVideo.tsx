@@ -50,6 +50,10 @@ export type WtfVideoProps = {
 };
 
 const DEFAULT_FRAME: PhotoFraming = { x: 50, y: 0, zoom: 1 };
+// Zooms push in toward the TOP of the frame where faces are (GM, Dec 17), following the GM's crop:
+// crop at top -> zoom toward 20% from the top, center crop -> 35%, bottom crop -> 50%. Scale is always >= 1, so no blank edges.
+// Horizontal stays centered so the side-to-side pan / impact shake can never expose a blank edge.
+const zoomOrigin = (f: PhotoFraming = DEFAULT_FRAME) => `50% ${20 + f.y * 0.3}%`;
 const frameImgStyle = (f: PhotoFraming = DEFAULT_FRAME): React.CSSProperties => ({
     width: "100%",
     height: "100%",
@@ -143,7 +147,7 @@ const PhotoZoom: React.FC<{ src: string | null; framing?: PhotoFraming; callout:
     return (
         <AbsoluteFill style={{ overflow: "hidden", background: "#000" }}>
             {src ? (
-                <AbsoluteFill style={{ transform: `scale(${scale}) translateX(${dx}px)` }}>
+                <AbsoluteFill style={{ transform: `scale(${scale}) translateX(${dx}px)`, transformOrigin: zoomOrigin(framing) }}>
                     <Img src={src} style={frameImgStyle(framing)} />
                 </AbsoluteFill>
             ) : (
@@ -164,7 +168,7 @@ const Impact: React.FC<{ src: string | null; framing?: PhotoFraming; callout: st
     return (
         <AbsoluteFill style={{ overflow: "hidden", background: "#000" }}>
             {src ? (
-                <AbsoluteFill style={{ transform: `translate(${shake}px, ${-shake * 0.5}px) scale(${scale})` }}>
+                <AbsoluteFill style={{ transform: `translate(${shake}px, ${-shake * 0.5}px) scale(${scale})`, transformOrigin: zoomOrigin(framing) }}>
                     <Img src={src} style={frameImgStyle(framing)} />
                 </AbsoluteFill>
             ) : (
@@ -292,7 +296,7 @@ const TopPanel: React.FC<{ src: string | null; blurSrc?: string | null; visual: 
                     {blurSrc
                         ? <Img src={blurSrc} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
                         : <Img src={src} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", filter: "blur(28px) brightness(0.45)", transform: "scale(1.2)" }} />}
-                    <Img src={src} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", transform: `scale(${scale})` }} />
+                    <Img src={src} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", transform: `scale(${scale})`, transformOrigin: "50% 30%" }} />
                 </>
             ) : <Backdrop src={null} />}
             {flash > 0 ? <AbsoluteFill style={{ background: "#fff", opacity: flash }} /> : null}
