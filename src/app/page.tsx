@@ -384,6 +384,30 @@ export default function Home() {
         }, 800);
         return () => clearTimeout(id);
     }, [autosaveReady, scriptStatsList, scriptNotes, scriptImages, photoFraming, scriptResult, scriptLength, videoMode, ownVoice]);
+    // Project files (GM, Dec 17): move a project between devices or Vercel preview addresses (saves are per web address).
+    const blobToDataUrl = (b: Blob) => new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.readAsDataURL(b); });
+    const downloadProjectFile = async () => {
+        const data = {
+            wtfProject: 1, savedAt: Date.now(), statsList: scriptStatsList, notes: scriptNotes, images: scriptImages, framing: photoFraming,
+            script: scriptResult, length: scriptLength, videoMode,
+            ownVoice: ownVoice?.blob ? { dataUrl: await blobToDataUrl(ownVoice.blob), duration: ownVoice.duration, name: ownVoice.name } : null,
+        };
+        downloadBlob(new Blob([JSON.stringify(data)], { type: 'application/json' }), `wtf_project_${slug(scriptResult?.title || 'video')}.json`);
+    };
+    const loadProjectFile = async (f: File) => {
+        try {
+            const d = JSON.parse(await f.text());
+            const v = d.ownVoice;
+            const blob = v?.dataUrl ? await (await fetch(v.dataUrl)).blob() : v?.blob instanceof Blob ? v.blob : null;
+            restoreProject({
+                savedAt: Number(d.savedAt) || Date.now(), statsList: d.statsList || '', notes: d.notes || '', images: d.images || [], framing: d.framing || [],
+                script: d.script || null, length: d.length || 'sec60', videoMode: d.videoMode === 'willy' ? 'willy' : 'classic',
+                ownVoice: blob ? { blob, duration: Number(v.duration) || 0, name: String(v.name || 'my voice') } : null,
+            });
+        } catch (e: any) {
+            alert('Could not load that project file: ' + (e.message || e));
+        }
+    };
     const restoreProject = (p: SavedProject) => {
         setScriptStatsList(p.statsList || '');
         setScriptNotes(p.notes || '');
@@ -3056,6 +3080,13 @@ export default function Home() {
                                 <h2 className="text-lg font-bold flex items-center gap-2">
                                     <FileText style={{ color: BRAND.crimson }} /> WTF Video Maker
                                 </h2>
+                                <div className="grid grid-cols-2 gap-2">
+                                    <button onClick={downloadProjectFile} disabled={!scriptResult && !scriptImages.length} className="py-1.5 rounded-lg text-[10px] font-black text-white/80 disabled:opacity-40" style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }}>💾 SAVE PROJECT FILE</button>
+                                    <label className="py-1.5 rounded-lg text-[10px] font-black text-white/80 text-center cursor-pointer" style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }}>
+                                        📂 LOAD PROJECT FILE
+                                        <input type="file" accept=".json,application/json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) loadProjectFile(f); }} />
+                                    </label>
+                                </div>
                                 {restoreOffer && (
                                     <div className="rounded-xl p-3 space-y-2" style={{ background: '#FFD60A18', border: '1px solid #FFD60A80' }}>
                                         <div className="text-xs font-black text-white">↩️ Restore your last video?</div>
