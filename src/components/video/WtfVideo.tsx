@@ -59,7 +59,11 @@ const RED = "#b42434";
 const NAVY = "#3b3b6d";
 const YELLOW = "#FFD60A";
 const FONT = "'Montserrat', 'Arial Black', Arial, sans-serif";
-const SHADOW = "0 0 6px #000, 0 6px 18px rgba(0,0,0,0.75)";
+// Captions (GM, Dec 17): thick ROUNDED black outline (many soft offsets instead of a sharp stroke) + soft drop shadow.
+const OUTLINE = [
+    [5, 0], [-5, 0], [0, 5], [0, -5], [4, 4], [-4, 4], [4, -4], [-4, -4], [5, 2], [-5, 2], [5, -2], [-5, -2], [2, 5], [-2, 5], [2, -5], [-2, -5],
+].map(([x, y]) => `${x}px ${y}px 1px #000`).join(", ");
+const CAPTION_SHADOW = `${OUTLINE}, 0 10px 22px rgba(0,0,0,0.55), 0 3px 6px rgba(0,0,0,0.6)`;
 const FPS = 30;
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
 const clean = (w: string) => w.toLowerCase().replace(/[^\w'-]/g, "");
@@ -325,15 +329,18 @@ const Captions: React.FC<{ captions: Caption[]; emphasis: Set<string>; splitAt?:
     const cur = captions.find((c) => t >= c.start && t < c.end);
     if (!cur) return null;
     const local = frame - Math.round(cur.start * FPS);
-    const s = spring({ frame: local, fps: FPS, config: { damping: 12, mass: 0.45 } });
+    // bouncy pop-in: overshoots a little, then settles
+    const s = spring({ frame: local, fps: FPS, config: { damping: 8, mass: 0.5, stiffness: 190 } });
     const words = cur.text.toUpperCase().split(/\s+/).filter(Boolean);
     const top = splitAt && splitAt(t) ? SPLIT.topH - 60 : 1190;
     return (
-        <div style={{ position: "absolute", top, left: 0, right: 0, textAlign: "center", padding: "0 60px", transform: `scale(${interpolate(s, [0, 1], [0.8, 1])})` }}>
+        <div style={{ position: "absolute", top, left: 0, right: 0, textAlign: "center", padding: "0 60px", transform: `scale(${interpolate(s, [0, 1], [0.55, 1])})` }}>
             {words.map((w, i) => {
                 const hit = emphasis.has(clean(w));
+                // yellow emphasis words pop a touch bigger with a small tilt
+                const pop = hit ? interpolate(spring({ frame: local - 3, fps: FPS, config: { damping: 7, mass: 0.4, stiffness: 220 } }), [0, 1], [0.8, 1.08]) : 1;
                 return (
-                    <span key={i} style={{ display: "inline-block", margin: "0 12px", fontFamily: FONT, fontWeight: 900, lineHeight: 1.1, fontSize: hit ? 98 : 84, color: hit ? YELLOW : "#fff", textShadow: SHADOW }}>
+                    <span key={i} style={{ display: "inline-block", margin: "0 12px", fontFamily: FONT, fontWeight: 900, lineHeight: 1.15, fontSize: hit ? 98 : 84, color: hit ? YELLOW : "#fff", textShadow: CAPTION_SHADOW, transform: hit ? `scale(${pop}) rotate(-2.5deg)` : undefined }}>
                         {w}
                     </span>
                 );

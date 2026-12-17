@@ -352,7 +352,8 @@ export default function Home() {
     const [scriptLength, setScriptLength] = useState<string>('sec60');
     const [includeWilly, setIncludeWilly] = useState(false); // Willy T on-screen cameos: off until real lip-sync
     // Willy Narrates (default): Omni video of Willy reads the whole script; layouts switch photo / split / willy per beat.
-    const [videoMode, setVideoMode] = useState<'willy' | 'classic'>('willy');
+    const [videoMode, setVideoMode] = useState<'willy' | 'classic'>('classic'); // GM: Willy clips off by default
+    const [ownVoice, setOwnVoice] = useState<{ url: string; duration: number; name: string } | null>(null); // uploaded voice-over (no captions)
     const [willyResult, setWillyResult] = useState<WillyResult | null>(null);
     const [willyBusy, setWillyBusy] = useState('');
     const [willyVoice, setWillyVoice] = useState('Charon');
@@ -3127,29 +3128,53 @@ export default function Home() {
                                     {videoMode === 'willy' && <p className="text-[9px] text-white/40">Willy is made in 10-second parts (~$0.70 each), one after another. Keep the tab open while he generates. Edits after that are free.</p>}
                                 </div>
 
-                                {/* Video style */}
-                                <div className="space-y-1">
-                                    <label className="text-[10px] uppercase font-bold text-white/40 tracking-wider">Video Style</label>
-                                    <div className="grid grid-cols-2 gap-2">
-                                        {([
-                                            { k: 'willy', t: '🎬 Willy Narrates', s: 'On camera: photo / split / desk' },
-                                            { k: 'classic', t: '🎙️ Voice only', s: 'Photos + voice-over' },
-                                        ] as const).map((o) => (
-                                            <button
-                                                key={o.k}
-                                                onClick={() => setVideoMode(o.k)}
-                                                className="rounded-lg p-2 text-center transition-all"
-                                                style={{ background: videoMode === o.k ? BRAND.crimson : BRAND.navyDark, border: `1px solid ${videoMode === o.k ? BRAND.crimson : BRAND.navyLight + '40'}` }}
-                                            >
-                                                <div className="text-xs font-black text-white">{o.t}</div>
-                                                <div className="text-[9px] text-white/60">{o.s}</div>
-                                            </button>
-                                        ))}
+                                {/* Willy clips toggle (GM, Dec 17): off by default = voice + photos/effects only */}
+                                <label className="flex items-center justify-between gap-3 rounded-lg p-3 cursor-pointer" style={{ background: BRAND.navyDark, border: `1px solid ${videoMode === 'willy' ? BRAND.crimson : BRAND.navyLight + '40'}` }}>
+                                    <div>
+                                        <div className="text-xs font-black text-white">🎬 Generate Willy clips</div>
+                                        <div className="text-[10px] text-white/50">{videoMode === 'willy' ? 'On: Willy on camera (photo / split / desk), ~$0.07 per second' : 'Off: voice + your photos and effects (pennies)'}</div>
                                     </div>
-                                </div>
+                                    <input type="checkbox" checked={videoMode === 'willy'} onChange={(e) => setVideoMode(e.target.checked ? 'willy' : 'classic')} className="w-5 h-5 accent-[#b42434]" />
+                                </label>
+
+                                {/* Voice source (Willy clips off) */}
+                                {videoMode === 'classic' && (
+                                    <div className="space-y-1">
+                                        <label className="text-[10px] uppercase font-bold text-white/40 tracking-wider">Voice</label>
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <button
+                                                onClick={() => { setOwnVoice(null); setNarration(null); }}
+                                                className="rounded-lg p-2 text-center transition-all"
+                                                style={{ background: !ownVoice ? BRAND.crimson : BRAND.navyDark, border: `1px solid ${!ownVoice ? BRAND.crimson : BRAND.navyLight + '40'}` }}
+                                            >
+                                                <div className="text-xs font-black text-white">🎙️ Willy (AI)</div>
+                                                <div className="text-[9px] text-white/60">captions timed to the voice</div>
+                                            </button>
+                                            <label
+                                                className="rounded-lg p-2 text-center transition-all cursor-pointer"
+                                                style={{ background: ownVoice ? BRAND.crimson : BRAND.navyDark, border: `1px solid ${ownVoice ? BRAND.crimson : BRAND.navyLight + '40'}` }}
+                                            >
+                                                <div className="text-xs font-black text-white">🎤 {ownVoice ? 'My recording ✓' : 'Upload my voice'}</div>
+                                                <div className="text-[9px] text-white/60 truncate">{ownVoice ? `${ownVoice.name} · ${ownVoice.duration.toFixed(1)}s · no captions` : 'mp3 / m4a / wav · no captions'}</div>
+                                                <input type="file" accept="audio/*" className="hidden" onChange={(e) => {
+                                                    const f = e.target.files?.[0];
+                                                    e.target.value = '';
+                                                    if (!f) return;
+                                                    const url = URL.createObjectURL(f);
+                                                    const a = document.createElement('audio');
+                                                    a.preload = 'metadata';
+                                                    a.onloadedmetadata = () => { setOwnVoice({ url, duration: a.duration || 0, name: f.name }); setNarration(null); };
+                                                    a.onerror = () => alert('Could not read that audio file. Try mp3, m4a or wav.');
+                                                    a.src = url;
+                                                }} />
+                                            </label>
+                                        </div>
+                                    </div>
+                                )}
 
                                 {/* Willy T cameos switch (voice-only style) */}
-                                {videoMode === 'classic' && (<label className="flex items-center justify-between gap-3 rounded-lg p-3 cursor-pointer" style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }}>
+                                {/* old frozen-Willy cameos: hidden (GM didn't like the look) */}
+                                {false && videoMode === 'classic' && (<label className="flex items-center justify-between gap-3 rounded-lg p-3 cursor-pointer" style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }}>
                                     <div>
                                         <div className="text-xs font-black text-white">🎬 Willy T cameos</div>
                                         <div className="text-[10px] text-white/50">{includeWilly ? 'Script cuts to Willy at his desk 1-2 times' : 'Off: Willy is voice only, no cuts to him'}</div>
@@ -3434,6 +3459,17 @@ export default function Home() {
                                                         setIsGeneratingAudio(false);
                                                         setAudioProgress('');
                                                     }
+                                                    return;
+                                                }
+                                                if (ownVoice) {
+                                                    // GM's own recording: lines spread across it by word count, no captions (added later by the GM)
+                                                    const lines = (scriptResult.beats || []).map((b: any) => String(b?.line || '').trim()).filter(Boolean);
+                                                    const w = lines.map((l: string) => Math.max(1, l.split(/\s+/).length));
+                                                    const tot = w.reduce((x: number, y: number) => x + y, 0) || 1;
+                                                    let t = 0;
+                                                    const beatTimes = w.map((x: number) => { const st = t; t += (x / tot) * ownVoice.duration; return { start: +st.toFixed(3), end: +t.toFixed(3) }; });
+                                                    setNarration({ captions: [], duration: ownVoice.duration, timingSource: 'own voice', audioUrl: ownVoice.url, beatTimes });
+                                                    setShowVideo(true);
                                                     return;
                                                 }
                                                 if (narration?.audioUrl) { setShowVideo(true); return; }
