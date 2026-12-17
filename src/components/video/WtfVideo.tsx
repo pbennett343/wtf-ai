@@ -8,6 +8,7 @@ const ForExport = React.createContext(false);
 const Video: React.FC<any> = (p) => { const exp = React.useContext(ForExport); const C: any = exp ? MediaVideo : Html5Video; return <C {...p} />; };
 const Audio: React.FC<any> = (p) => { const exp = React.useContext(ForExport); const C: any = exp ? MediaAudio : Html5Audio; return <C {...p} />; };
 import { MOUTH_SPRITES, type Rig } from "./rig";
+import type { DataLayout, Rect } from "@/lib/dataAnimate";
 
 // RULE (GM, Dec 12 2026): NO text on screen except the exact script captions, at their timing.
 // Visuals are photos, shapes (circle / arrow / x), screenshots the GM uploads, and Willy T.
@@ -48,6 +49,7 @@ export type WtfVideoProps = {
     willyTrack?: { segments: { src: string; from: number; to: number; start: number }[]; duration: number }; // Willy Narrates (Omni video + voice)
     photosBlur?: string[]; // pre-blurred dark copy of each photo (frame-by-frame export can't do CSS blur)
     forExport?: boolean; // true only for the frame-by-frame MP4 export
+    dataLayouts?: (DataLayout | null)[]; // per photo: pieces found by analyzeDataImage (Data animate)
 };
 
 const DEFAULT_FRAME: PhotoFraming = { x: 50, y: 0, zoom: 1 };
@@ -350,6 +352,61 @@ const TransitionIn: React.FC<{ kind: string; children: React.ReactNode }> = ({ k
 };
 export const defaultTransition = (layout: string | undefined) => (layout === "photo" || !layout ? "zoom" : "cut");
 
+// ───── Data animate (GM, Dec 17) ─────
+// The uploaded graphic is shown whole on its own background color; table lines draw in first, then each piece
+// (title, labels, numbers, logos: real pixels from the upload) slides + fades in, top to bottom, left to right.
+// It ends on the exact uploaded graphic. "data_still" = the same placement without animation (default next box).
+const DATA_BOX = { y: 170, w: 1000, h: 1000 };
+const dataPlacement = (aspect: number) => {
+    let w = DATA_BOX.w, h = w / (aspect || 1);
+    if (h > DATA_BOX.h) { h = DATA_BOX.h; w = h * (aspect || 1); }
+    return { left: (1080 - w) / 2, top: DATA_BOX.y + (DATA_BOX.h - h) / 2, w, h };
+};
+type Place = ReturnType<typeof dataPlacement>;
+// one region of the graphic, clipped to its rect (clip width/height can be animated for line wipes)
+const Region: React.FC<{ src: string; r: Rect; P: Place; clipW?: number; clipH?: number; style?: React.CSSProperties }> = ({ src, r, P, clipW = 1, clipH = 1, style }) => (
+    <div style={{ position: "absolute", left: P.left + r.x * P.w, top: P.top + r.y * P.h, width: r.w * P.w * clipW, height: r.h * P.h * clipH, overflow: "hidden", ...style }}>
+        <Img src={src} style={{ position: "absolute", left: -r.x * P.w, top: -r.y * P.h, width: P.w, height: P.h, maxWidth: "none" }} />
+    </div>
+);
+const DataGraphic: React.FC<{ src: string | null; layout?: DataLayout | null; dur: number; animate: boolean }> = ({ src, layout, dur, animate }) => {
+    const frame = useCurrentFrame();
+    if (!src) return <Backdrop src={null} />;
+    if (!layout) {
+        return (
+            <AbsoluteFill style={{ background: "#000" }}>
+                <div style={{ position: "absolute", left: 40, right: 40, top: DATA_BOX.y, height: DATA_BOX.h }}>
+                    <Img src={src} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                </div>
+            </AbsoluteFill>
+        );
+    }
+    const P = dataPlacement(layout.aspect);
+    const full = <Img src={src} style={{ position: "absolute", left: P.left, top: P.top, width: P.w, height: P.h }} />;
+    if (!animate) return <AbsoluteFill style={{ background: layout.bg }}>{full}</AbsoluteFill>;
+    const win = Math.max(20, Math.min(dur * 0.85, 2.6 * FPS)); // whole build finishes in ~2.6s (or 85% of the box)
+    const lineEnd = layout.lines.length ? win * 0.25 : 0;
+    const n = layout.pieces.length;
+    return (
+        <AbsoluteFill style={{ background: layout.bg }}>
+            {layout.lines.map((l, i) => {
+                const st = (i / Math.max(1, layout.lines.length)) * lineEnd * 0.6;
+                const p = interpolate(frame, [st, st + 8], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
+                return <Region key={`l${i}`} src={src} r={l} P={P} clipW={l.dir === "h" ? p : 1} clipH={l.dir === "v" ? p : 1} />;
+            })}
+            {layout.pieces.map((r, j) => {
+                const st = lineEnd + (j / Math.max(1, n)) * Math.max(1, win - lineEnd - 8);
+                const local = frame - st;
+                const s = spring({ frame: local, fps: FPS, config: { damping: 14, mass: 0.6 } });
+                const op = interpolate(local, [0, 5], [0, 1], clamp);
+                return <Region key={`p${j}`} src={src} r={r} P={P} style={{ opacity: op, transform: `translateY(${(1 - s) * 28}px) scale(${0.92 + 0.08 * s})` }} />;
+            })}
+            {/* lands on the exact uploaded graphic */}
+            <div style={{ position: "absolute", inset: 0, opacity: interpolate(frame, [win, win + 6], [0, 1], clamp) }}>{full}</div>
+        </AbsoluteFill>
+    );
+};
+
 // The ONLY text in the video: the exact script captions at their timing.
 // In split beats the captions sit on the white line; otherwise lower third.
 const Captions: React.FC<{ captions: Caption[]; emphasis: Set<string>; splitAt?: (t: number) => boolean }> = ({ captions, emphasis, splitAt }) => {
@@ -378,7 +435,7 @@ const Captions: React.FC<{ captions: Caption[]; emphasis: Set<string>; splitAt?:
 };
 
 // ───────────────────────── Composition ─────────────────────────
-export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, photoFraming, audioUrl, captions, willyClip, mouth, rig, willyTrack, photosBlur, forExport }) => {
+export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, photoFraming, audioUrl, captions, willyClip, mouth, rig, willyTrack, photosBlur, forExport, dataLayouts }) => {
     const { fps } = useVideoConfig();
     const emphasis = React.useMemo(() => {
         const set = new Set<string>();
@@ -406,14 +463,16 @@ export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, photoFraming,
                 const blurSrc = pIdx >= 0 ? photosBlur?.[pIdx] || null : null;
                 let content: React.ReactNode;
                 const still = !b.willy && b.visual === "none";
+                const isData = b.visual === "data_animate" || b.visual === "data_still";
                 if (willyTrack && b.layout === "willy") content = <WillyFullLive track={willyTrack} beatStart={b.start} dur={dur} seed={i} />;
                 else if (willyTrack && b.layout === "split") content = <SplitLive track={willyTrack} beatStart={b.start} src={bg} blurSrc={blurSrc} visual={b.visual} dur={dur} />;
                 else if (!willyTrack && b.willy) content = rig ? <WillyRig rig={rig} mood={b.mood} mouth={mouth || []} from={from} dur={dur} seed={i} /> : <Willy src={willyClip} dur={dur} />;
                 else if (still) content = <Still src={bg} framing={framing} blurSrc={blurSrc} />;
+                else if (isData) content = <DataGraphic src={bg} layout={pIdx >= 0 ? dataLayouts?.[pIdx] : null} dur={dur} animate={b.visual === "data_animate"} />;
                 else if (b.visual === "clipping") content = <Clipping src={photo} bg={bg} bgBlur={blurSrc} />;
                 else if (b.visual === "impact" || b.visual === "big_number" || b.visual === "counter_bars") content = <Impact src={bg} framing={framing} blurSrc={blurSrc} callout={b.callout} />;
                 else content = <PhotoZoom src={bg} framing={framing} blurSrc={blurSrc} callout={b.callout} seed={i} dur={dur} zoomOut={b.visual === "zoom_out"} />;
-                const tr = willyTrack ? (b.transition || defaultTransition(b.layout)) : still ? "cut" : "zoom";
+                const tr = willyTrack ? (b.transition || defaultTransition(b.layout)) : still || isData ? "cut" : "zoom";
                 return (
                     <Sequence key={`${b.id}-${i}`} from={from} durationInFrames={dur}>
                         <TransitionIn kind={tr}>{content}</TransitionIn>

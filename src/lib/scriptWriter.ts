@@ -77,6 +77,8 @@ Break the script into beats of 2-4 seconds each (roughly 5-12 spoken words). Eac
 STRICT RULE: the ONLY text that ever appears in the video is the exact spoken captions. Never plan on-screen text, titles, labels, numbers or graphics with words. Visual types:
 - "photo_callout": slow zoom on one of the uploaded photos
 - "zoom_out": starts tight on the face and slowly pulls back to the full photo (good for reveals and "look at this" moments)
+- "data_animate": ONLY for an uploaded chart/table/graphic on a plain background: it builds itself piece by piece (lines, title, labels, numbers, logos) and lands on the exact graphic. Always follow it with a "data_still" beat on the same image.
+- "data_still": the same chart/table shown whole on its own background (use right after "data_animate")
 - "impact": a hard slam-zoom + shake on a photo, for the biggest number / most unbelievable moment (the number is spoken and shows in the captions)
 - "clipping": one of the uploaded images shown whole on a tilted card. REQUIRED for any line read from text in an uploaded image (that image's index in "photo")
 ${withWilly ? `Willy T on-screen moments are RARE: set "willyAfter": true on only ${L.cameos} beat(s). On those beats the video cuts to Willy T at his desk saying that line (best right after the most unbelievable number, e.g. "Yeah. You heard me."). Keep those lines short. Match "willyMood" to the line from: "shocked" (hands behind head), "mindblown" (hand on forehead), "skeptical" (wide shrug), "leanin" (elbows on desk secret), "point" (pointing at camera/stat), "explain" (talking with hands), "count" (counting 1-2-3), "notes" (checking desk paper), "laugh" (cracking up), "smug" (confident smirk), "sideeye", "neutral". Vary them.` : `Set "willyAfter": false and "willyMood": null on every beat.`}
@@ -131,7 +133,7 @@ For each beat, list 1-2 "emphasis" words (exact words from the line) that should
   ],
   "fullScript": "all beat lines joined into one continuous read-aloud script"
 }
-"callout" is always null (no shapes). "photo" is an image index or null. "visual" is one of "photo_callout", "zoom_out", "impact", "clipping".`;
+"callout" is always null (no shapes). "photo" is an image index or null. "visual" is one of "photo_callout", "zoom_out", "impact", "clipping", "data_animate", "data_still".`;
 
     const parts: any[] = [];
     let userMessage = "";

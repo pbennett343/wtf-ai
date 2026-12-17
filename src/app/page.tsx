@@ -9,6 +9,7 @@ import { makeWillyTrack, chunkBeats, type WillyResult } from "@/components/video
 import { writeScript } from "@/lib/scriptWriter";
 import { saveProject, loadProject, clearProject, type SavedProject } from "@/lib/autosave";
 import { exactCaptions } from "@/lib/wordTiming";
+import { analyzeDataImage, type DataLayout } from "@/lib/dataAnimate";
 import ChartRenderer from "@/components/ChartRenderer";
 import {
     Type,
@@ -70,6 +71,8 @@ const BRAND = {
 const VISUAL_LABELS: Record<string, string> = {
     photo_callout: '📷 Photo zoom',
     zoom_out: '🔎 Zoom out',
+    data_animate: '📊 Data animate',
+    data_still: '📊 Data still',
     impact: '💥 Impact zoom',
     clipping: '🖼️ Screenshot card',
     none: '⏸ None (still)',
@@ -317,6 +320,9 @@ export default function Home() {
     const [scriptImages, setScriptImages] = useState<string[]>([]);
     // pre-blurred dark copies for backgrounds (the frame-by-frame export can't do CSS blur)
     const [photosBlur, setPhotosBlur] = useState<string[]>([]);
+    // Data animate: each data graphic is scanned once (lines + pieces), cached by the image itself
+    const dataCache = useRef(new Map<string, DataLayout | null>());
+    const [, setDataTick] = useState(0);
     useEffect(() => {
         let alive = true;
         Promise.all(scriptImages.map(makeBlurred)).then((r) => { if (alive) setPhotosBlur(r); });
@@ -439,6 +445,32 @@ export default function Home() {
         setWillyResult(null); // only the changed chunk is regenerated (the rest comes from the browser cache)
     };
     const willyLines = () => (scriptResult?.beats || []).map((b: any) => String(b?.line || '').trim()).filter(Boolean);
+    // Picking "Data animate" on a box also sets the NEXT box to the same graphic as a still (GM's default)
+    const setBeatVisual = (id: number, visual: string) => {
+        setScriptResult((prev: any) => {
+            if (!prev?.beats) return prev;
+            const beats = prev.beats.map((x: any) => ({ ...x }));
+            const i = beats.findIndex((x: any) => x.id === id);
+            if (i < 0) return prev;
+            beats[i].visual = visual;
+            const next = beats[i + 1];
+            if (visual === 'data_animate' && next && next.visual !== 'data_animate') {
+                next.visual = 'data_still';
+                next.photo = beats[i].photo;
+            }
+            return { ...prev, beats };
+        });
+    };
+    // scan the graphics used by Data animate / Data still boxes (once per image)
+    useEffect(() => {
+        const used = new Set<string>();
+        (scriptResult?.beats || []).forEach((b: any) => {
+            if ((b.visual === 'data_animate' || b.visual === 'data_still') && b.photo !== null && b.photo !== undefined && scriptImages[b.photo]) used.add(scriptImages[b.photo]);
+        });
+        const todo = Array.from(used).filter((src) => !dataCache.current.has(src));
+        if (!todo.length) return;
+        Promise.all(todo.map(async (src) => { dataCache.current.set(src, await analyzeDataImage(src)); })).then(() => setDataTick((n) => n + 1));
+    }, [scriptResult, scriptImages]);
     // Add / remove boxes (GM, Dec 17). New lines get voiced on the next Make Video (only changed lines cost anything).
     const withFull = (s: any, beats: any[]) => ({ ...s, beats, fullScript: beats.map((x: any) => String(x.line || '').trim()).filter(Boolean).join(' ') });
     const addBeatAfter = (id: number) => {
@@ -487,6 +519,7 @@ export default function Home() {
             ? buildVideoProps(scriptResult, { captions: willyResult.captions, duration: willyResult.duration, audioUrl: null, beatTimes: willyResult.beatTimes }, scriptImages, photoFraming, undefined, willyResult.track)
             : buildVideoProps(scriptResult, narration!, scriptImages, photoFraming);
         r.props.photosBlur = photosBlur.length === scriptImages.length ? photosBlur : undefined;
+        r.props.dataLayouts = scriptImages.map((src) => dataCache.current.get(src) || null);
         return r;
     };
     const redoWilly = async (idx: number) => {
@@ -3398,7 +3431,7 @@ export default function Home() {
                                                     <div className="flex flex-wrap items-center gap-2 pt-1">
                                                         <select
                                                             value={b.visual || 'photo_callout'}
-                                                            onChange={(e) => updateBeat(b.id, { visual: e.target.value })}
+                                                            onChange={(e) => setBeatVisual(b.id, e.target.value)}
                                                             className="rounded px-1 py-0.5 text-[10px] text-white focus:outline-none"
                                                             style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }}
                                                         >
