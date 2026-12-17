@@ -6,9 +6,13 @@ import { renderMediaOnWeb } from "@remotion/web-renderer";
 import { WtfVideo, type WtfVideoProps } from "./WtfVideo";
 
 export async function exportMp4Clean(props: WtfVideoProps, durationInFrames: number, onProgress?: (p: number) => void): Promise<{ blob: Blob; ext: string }> {
+    // iPhones/older Safari can't build MP4s in the browser yet: say so instead of crashing
+    if (typeof (window as any).VideoEncoder === "undefined" || typeof (window as any).AudioEncoder === "undefined") {
+        throw new Error("This browser can't build the MP4 yet. Your work is saved: open WTF.AI on your computer in Chrome and export there.");
+    }
     const opts: any = {
         composition: { id: "wtf-video", component: WtfVideo, durationInFrames: Math.max(30, durationInFrames), fps: 30, width: 1080, height: 1920 },
-        inputProps: props,
+        inputProps: { ...props, forExport: true },
         container: "mp4",
         videoCodec: "h264",
         onProgress: (p: any) => onProgress?.(typeof p === "number" ? p : Number(p?.progress) || 0),

@@ -1,7 +1,12 @@
 import React from "react";
-import { AbsoluteFill, Easing, Img, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
-// @remotion/media tags: required by the frame-by-frame export (the old HTML5 <Audio>/<Video> are not supported there).
-import { Audio, Video } from "@remotion/media";
+import { AbsoluteFill, Audio as Html5Audio, Easing, Img, Sequence, Video as Html5Video, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { Audio as MediaAudio, Video as MediaVideo } from "@remotion/media";
+
+// Media tags (GM, Dec 17): the frame-by-frame MP4 export needs @remotion/media, but those crashed the iPhone preview.
+// So: preview = HTML5 tags (work everywhere), export = @remotion/media. Chosen via context.
+const ForExport = React.createContext(false);
+const Video: React.FC<any> = (p) => { const exp = React.useContext(ForExport); const C: any = exp ? MediaVideo : Html5Video; return <C {...p} />; };
+const Audio: React.FC<any> = (p) => { const exp = React.useContext(ForExport); const C: any = exp ? MediaAudio : Html5Audio; return <C {...p} />; };
 import { MOUTH_SPRITES, type Rig } from "./rig";
 
 // RULE (GM, Dec 12 2026): NO text on screen except the exact script captions, at their timing.
@@ -41,6 +46,7 @@ export type WtfVideoProps = {
     rig?: Rig; // Willy T expression poses (mouth erased) + mouth sprites
     willyTrack?: { segments: { src: string; from: number; to: number; start: number }[]; duration: number }; // Willy Narrates (Omni video + voice)
     photosBlur?: string[]; // pre-blurred dark copy of each photo (frame-by-frame export can't do CSS blur)
+    forExport?: boolean; // true only for the frame-by-frame MP4 export
 };
 
 const DEFAULT_FRAME: PhotoFraming = { x: 50, y: 0, zoom: 1 };
@@ -350,7 +356,7 @@ const Captions: React.FC<{ captions: Caption[]; emphasis: Set<string>; splitAt?:
 };
 
 // ───────────────────────── Composition ─────────────────────────
-export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, photoFraming, audioUrl, captions, willyClip, mouth, rig, willyTrack, photosBlur }) => {
+export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, photoFraming, audioUrl, captions, willyClip, mouth, rig, willyTrack, photosBlur, forExport }) => {
     const { fps } = useVideoConfig();
     const emphasis = React.useMemo(() => {
         const set = new Set<string>();
@@ -364,6 +370,7 @@ export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, photoFraming,
     }, [beats, willyTrack]);
 
     return (
+        <ForExport.Provider value={!!forExport}>
         <AbsoluteFill style={{ background: "#000" }}>
             <style>{`@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@800;900&display=swap');`}</style>
 
@@ -401,5 +408,6 @@ export const WtfVideo: React.FC<WtfVideoProps> = ({ beats, photos, photoFraming,
                 ))
                 : audioUrl ? <Audio src={audioUrl} /> : null}
         </AbsoluteFill>
+        </ForExport.Provider>
     );
 };

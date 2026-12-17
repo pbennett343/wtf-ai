@@ -7,6 +7,7 @@ import { buildVideoProps } from "@/components/video/buildVideoProps";
 import type { PhotoFraming } from "@/components/video/WtfVideo";
 import { makeWillyTrack, chunkBeats, type WillyResult } from "@/components/video/willy";
 import { writeScript } from "@/lib/scriptWriter";
+import { saveProject, loadProject, clearProject, type SavedProject } from "@/lib/autosave";
 import ChartRenderer from "@/components/ChartRenderer";
 import {
     Type,
@@ -353,13 +354,50 @@ export default function Home() {
     const [includeWilly, setIncludeWilly] = useState(false); // Willy T on-screen cameos: off until real lip-sync
     // Willy Narrates (default): Omni video of Willy reads the whole script; layouts switch photo / split / willy per beat.
     const [videoMode, setVideoMode] = useState<'willy' | 'classic'>('classic'); // GM: Willy clips off by default
-    const [ownVoice, setOwnVoice] = useState<{ url: string; duration: number; name: string } | null>(null); // uploaded voice-over (no captions)
+    const [ownVoice, setOwnVoice] = useState<{ url: string; duration: number; name: string; blob?: Blob } | null>(null); // uploaded voice-over (no captions)
     const [willyResult, setWillyResult] = useState<WillyResult | null>(null);
     const [willyBusy, setWillyBusy] = useState('');
     const [willyVoice, setWillyVoice] = useState('Charon');
     const [isTestingVoice, setIsTestingVoice] = useState(false);
     const [audioProgress, setAudioProgress] = useState('');
     const [narration, setNarration] = useState<{ captions: { text: string; start: number; end: number }[]; duration: number; timingSource: string; audioUrl?: string | null; beatTimes?: { start: number; end: number }[]; mouth?: number[] } | null>(null);
+
+    // ───── Autosave (GM, Dec 17): the whole Video Maker project is saved in this browser as you work ─────
+    // While the "Restore?" offer is open we don't save, so an empty new session can't overwrite the saved one.
+    const [restoreOffer, setRestoreOffer] = useState<SavedProject | null>(null);
+    const [autosaveReady, setAutosaveReady] = useState(false);
+    useEffect(() => {
+        loadProject().then((p) => {
+            if (p && (p.script || (p.images && p.images.length))) setRestoreOffer(p);
+            else setAutosaveReady(true);
+        });
+    }, []);
+    useEffect(() => {
+        if (!autosaveReady) return;
+        if (!scriptResult && !scriptImages.length && !scriptStatsList) return;
+        const id = setTimeout(() => {
+            saveProject({
+                savedAt: Date.now(), statsList: scriptStatsList, notes: scriptNotes, images: scriptImages, framing: photoFraming,
+                script: scriptResult, length: scriptLength, videoMode,
+                ownVoice: ownVoice?.blob ? { blob: ownVoice.blob, duration: ownVoice.duration, name: ownVoice.name } : null,
+            });
+        }, 800);
+        return () => clearTimeout(id);
+    }, [autosaveReady, scriptStatsList, scriptNotes, scriptImages, photoFraming, scriptResult, scriptLength, videoMode, ownVoice]);
+    const restoreProject = (p: SavedProject) => {
+        setScriptStatsList(p.statsList || '');
+        setScriptNotes(p.notes || '');
+        setScriptImages(p.images || []);
+        setPhotoFraming(p.framing || []);
+        setScriptResult(p.script || null);
+        setScriptLength(p.length || 'sec60');
+        setVideoMode(p.videoMode || 'classic');
+        setOwnVoice(p.ownVoice ? { url: URL.createObjectURL(p.ownVoice.blob), duration: p.ownVoice.duration, name: p.ownVoice.name, blob: p.ownVoice.blob } : null);
+        setNarration(null);
+        setWillyResult(null);
+        setRestoreOffer(null);
+        setAutosaveReady(true);
+    };
     const [showVideo, setShowVideo] = useState(false);
     const [exportPct, setExportPct] = useState<number | null>(null);
     const updateBeat = (id: number, patch: any) =>
@@ -3018,6 +3056,20 @@ export default function Home() {
                                 <h2 className="text-lg font-bold flex items-center gap-2">
                                     <FileText style={{ color: BRAND.crimson }} /> WTF Video Maker
                                 </h2>
+                                {restoreOffer && (
+                                    <div className="rounded-xl p-3 space-y-2" style={{ background: '#FFD60A18', border: '1px solid #FFD60A80' }}>
+                                        <div className="text-xs font-black text-white">↩️ Restore your last video?</div>
+                                        <div className="text-[10px] text-white/70">
+                                            Saved {new Date(restoreOffer.savedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                                            {' · '}{(restoreOffer.images || []).length} photos{restoreOffer.script?.beats ? ` · ${restoreOffer.script.beats.length} lines` : ''}
+                                            {restoreOffer.script?.title ? ` · “${restoreOffer.script.title}”` : ''}
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <button onClick={() => restoreProject(restoreOffer)} className="py-2 rounded-lg text-xs font-black text-white" style={{ background: BRAND.crimson }}>RESTORE</button>
+                                            <button onClick={() => { clearProject(); setRestoreOffer(null); setAutosaveReady(true); }} className="py-2 rounded-lg text-xs font-black text-white/80" style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.navyLight}40` }}>START FRESH</button>
+                                        </div>
+                                    </div>
+                                )}
                                 <p className="text-xs" style={{ color: BRAND.navyLight }}>Paste your stat(s) and upload photos / stat screenshots. Tap any photo up top to crop/move it in frame. AI writes a direct, no-filler script for Willy T.</p>
 
                                 {/* Image Upload */}
@@ -3163,7 +3215,7 @@ export default function Home() {
                                                     const url = URL.createObjectURL(f);
                                                     const a = document.createElement('audio');
                                                     a.preload = 'metadata';
-                                                    a.onloadedmetadata = () => { setOwnVoice({ url, duration: a.duration || 0, name: f.name }); setNarration(null); };
+                                                    a.onloadedmetadata = () => { setOwnVoice({ url, duration: a.duration || 0, name: f.name, blob: f }); setNarration(null); };
                                                     a.onerror = () => alert('Could not read that audio file. Try mp3, m4a or wav.');
                                                     a.src = url;
                                                 }} />
