@@ -353,7 +353,7 @@ const TransitionIn: React.FC<{ kind: string; children: React.ReactNode }> = ({ k
 export const defaultTransition = (layout: string | undefined) => (layout === "photo" || !layout ? "zoom" : "cut");
 
 // ───── Data animate (GM, Dec 17) ─────
-// The uploaded graphic is shown whole on its own background color; table lines draw in first, then each piece
+// The uploaded graphic on its own background color, built from its real pixels (see dataAnimate.ts for the 3 groups).
 // (title, labels, numbers, logos: real pixels from the upload) slides + fades in, top to bottom, left to right.
 // It ends on the exact uploaded graphic. "data_still" = the same placement without animation (default next box).
 const DATA_BOX = { y: 170, w: 1000, h: 1000 };
@@ -363,18 +363,25 @@ const dataPlacement = (aspect: number) => {
     return { left: (1080 - w) / 2, top: DATA_BOX.y + (DATA_BOX.h - h) / 2, w, h };
 };
 type Place = ReturnType<typeof dataPlacement>;
-// one region of the graphic, clipped to its rect (clip width/height can be animated for line wipes)
-const Region: React.FC<{ src: string; r: Rect; P: Place; clipW?: number; clipH?: number; style?: React.CSSProperties }> = ({ src, r, P, clipW = 1, clipH = 1, style }) => (
-    <div style={{ position: "absolute", left: P.left + r.x * P.w, top: P.top + r.y * P.h, width: r.w * P.w * clipW, height: r.h * P.h * clipH, overflow: "hidden", ...style }}>
-        <Img src={src} style={{ position: "absolute", left: -r.x * P.w, top: -r.y * P.h, width: P.w, height: P.h, maxWidth: "none" }} />
-    </div>
-);
+// one region of the graphic; cx0..cx1 / cy0..cy1 = the visible part of it (0-1), used for line wipes and the pen
+const Region: React.FC<{ src: string; r: Rect; P: Place; cx0?: number; cx1?: number; cy0?: number; cy1?: number; style?: React.CSSProperties }> = ({ src, r, P, cx0 = 0, cx1 = 1, cy0 = 0, cy1 = 1, style }) => {
+    const x = (r.x + r.w * cx0) * P.w, y = (r.y + r.h * cy0) * P.h;
+    return (
+        <div style={{ position: "absolute", left: P.left + x, top: P.top + y, width: r.w * P.w * (cx1 - cx0), height: r.h * P.h * (cy1 - cy0), overflow: "hidden", ...style }}>
+            <Img src={src} style={{ position: "absolute", left: -x, top: -y, width: P.w, height: P.h, maxWidth: "none" }} />
+        </div>
+    );
+};
+// GM (Dec 19): build order is always lines -> text outside the graph/table -> the data, slow and piece by piece.
+// Nothing is mounted before its moment (no hidden full image that could flash), and the exact graphic is only
+// swapped in once every piece is already on screen, so the swap is invisible.
+const PIECE_IN = 10; // frames for one piece to fly in
 const DataGraphic: React.FC<{ src: string | null; layout?: DataLayout | null; dur: number; animate: boolean }> = ({ src, layout, dur, animate }) => {
     const frame = useCurrentFrame();
     if (!src) return <Backdrop src={null} />;
-    if (!layout) {
+    if (!layout || !layout.text) {
         return (
-            <AbsoluteFill style={{ background: "#000" }}>
+            <AbsoluteFill style={{ background: layout?.bg || "#000" }}>
                 <div style={{ position: "absolute", left: 40, right: 40, top: DATA_BOX.y, height: DATA_BOX.h }}>
                     <Img src={src} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
                 </div>
@@ -382,30 +389,79 @@ const DataGraphic: React.FC<{ src: string | null; layout?: DataLayout | null; du
         );
     }
     const P = dataPlacement(layout.aspect);
-    const full = <Img src={src} style={{ position: "absolute", left: P.left, top: P.top, width: P.w, height: P.h }} />;
+    const full = <Img src={src} style={{ position: "absolute", left: P.left, top: P.top, width: P.w, height: P.h, maxWidth: "none" }} />;
     if (!animate) return <AbsoluteFill style={{ background: layout.bg }}>{full}</AbsoluteFill>;
-    const win = Math.max(20, Math.min(dur * 0.85, 2.6 * FPS)); // whole build finishes in ~2.6s (or 85% of the box)
-    const lineEnd = layout.lines.length ? win * 0.25 : 0;
-    const n = layout.pieces.length;
+
+    // timeline: the build uses ~90% of the box (a still follows, so it can take its time)
+    const start = 3;
+    const end = Math.max(start + 24, Math.min(dur - 4, Math.round(dur * 0.9)));
+    const hasLines = layout.lines.length + layout.ticks.length > 0, hasText = layout.text.length > 0, hasData = layout.data.length + layout.series.length > 0;
+    const wL = hasLines ? 0.2 : 0, wT = hasText ? 0.38 : 0, wD = hasData ? 0.42 : 0;
+    const span = (end - start) / Math.max(0.01, wL + wT + wD);
+    const L0 = start, L1 = L0 + wL * span, T0 = L1, T1 = T0 + wT * span, D0 = T1, D1 = end;
+
+    const nodes: React.ReactNode[] = [];
+    let done = start;
+    const fly = (r: Rect, st: number, key: string) => {
+        st = Math.round(st);
+        done = Math.max(done, st + PIECE_IN + 2);
+        const local = frame - st;
+        if (local < 0) return;
+        const s = spring({ frame: local, fps: FPS, config: { damping: 15, mass: 0.6 }, durationInFrames: PIECE_IN });
+        const op = interpolate(local, [0, 6], [0, 1], clamp);
+        nodes.push(<Region key={key} src={src} r={r} P={P} style={{ opacity: op, transform: `translateY(${(1 - s) * 26}px) scale(${0.9 + 0.1 * s})` }} />);
+    };
+    const stagger = (list: Rect[], a: number, b: number, key: string) => {
+        const slot = list.length ? Math.max(0, b - a - PIECE_IN) / list.length : 0;
+        list.forEach((r, i) => fly(r, a + i * slot, `${key}${i}`));
+    };
+
+    // 1. lines: graph axes grow out of the corner (y-axis upward, x-axis rightward); table rules wipe in one after another
+    const lineLen = Math.max(8, (L1 - L0) * 0.6);
+    layout.lines.forEach((l, i) => {
+        const st = layout.kind === "graph" ? L0 : L0 + (i / Math.max(1, layout.lines.length)) * Math.max(0, L1 - L0 - lineLen);
+        done = Math.max(done, st + lineLen);
+        const p = interpolate(frame, [st, st + lineLen], [0, 1], { ...clamp, easing: Easing.inOut(Easing.cubic) });
+        if (p <= 0) return;
+        nodes.push(l.dir === "h"
+            ? <Region key={`l${i}`} src={src} r={l} P={P} cx1={p} />
+            : <Region key={`l${i}`} src={src} r={l} P={P} cy0={layout.kind === "graph" ? 1 - p : 0} cy1={layout.kind === "graph" ? 1 : p} />);
+    });
+    layout.ticks.forEach((r, i) => {
+        const st = Math.round(L0 + lineLen * 0.5 + (i / Math.max(1, layout.ticks.length)) * Math.max(0, L1 - L0 - lineLen * 0.5));
+        done = Math.max(done, st + 4);
+        if (frame >= st) nodes.push(<Region key={`k${i}`} src={src} r={r} P={P} style={{ opacity: interpolate(frame - st, [0, 4], [0, 1], clamp) }} />);
+    });
+
+    // 2. text outside the plot / table body: top to bottom, left to right
+    stagger(layout.text, T0, T1, "t");
+
+    // 3. data
+    if (layout.series.length) {
+        // the curve draws itself left to right like a pen; labels inside the plot pop in as the pen reaches them
+        const sx0 = Math.min(...layout.series.map((r) => r.x)), sx1 = Math.max(...layout.series.map((r) => r.x + r.w));
+        const penEnd = Math.max(D0 + 8, D1 - PIECE_IN);
+        const pen = interpolate(frame, [D0, penEnd], [sx0, sx1], { ...clamp, easing: Easing.inOut(Easing.quad) });
+        done = Math.max(done, penEnd + 1);
+        const penAt = (x: number) => D0 + (penEnd - D0) * pen01Inv((Math.min(sx1, Math.max(sx0, x)) - sx0) / Math.max(1e-6, sx1 - sx0));
+        layout.series.forEach((r, i) => {
+            const p = Math.min(1, Math.max(0, (pen - r.x) / r.w));
+            if (p > 0) nodes.push(<Region key={`s${i}`} src={src} r={r} P={P} cx1={p} />);
+        });
+        layout.data.forEach((r, i) => fly(r, penAt(r.x + r.w / 2), `d${i}`));
+    } else {
+        stagger(layout.data, D0, D1, "d"); // table cells row by row / chart blocks in reading order
+    }
+
     return (
         <AbsoluteFill style={{ background: layout.bg }}>
-            {layout.lines.map((l, i) => {
-                const st = (i / Math.max(1, layout.lines.length)) * lineEnd * 0.6;
-                const p = interpolate(frame, [st, st + 8], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
-                return <Region key={`l${i}`} src={src} r={l} P={P} clipW={l.dir === "h" ? p : 1} clipH={l.dir === "v" ? p : 1} />;
-            })}
-            {layout.pieces.map((r, j) => {
-                const st = lineEnd + (j / Math.max(1, n)) * Math.max(1, win - lineEnd - 8);
-                const local = frame - st;
-                const s = spring({ frame: local, fps: FPS, config: { damping: 14, mass: 0.6 } });
-                const op = interpolate(local, [0, 5], [0, 1], clamp);
-                return <Region key={`p${j}`} src={src} r={r} P={P} style={{ opacity: op, transform: `translateY(${(1 - s) * 28}px) scale(${0.92 + 0.08 * s})` }} />;
-            })}
-            {/* lands on the exact uploaded graphic */}
-            <div style={{ position: "absolute", inset: 0, opacity: interpolate(frame, [win, win + 6], [0, 1], clamp) }}>{full}</div>
+            {nodes}
+            {frame >= done ? full : null}
         </AbsoluteFill>
     );
 };
+// inverse of Easing.inOut(Easing.quad): eased progress -> time progress (so labels pop exactly when the pen passes)
+const pen01Inv = (y: number) => (y < 0.5 ? Math.sqrt(y / 2) : 1 - Math.sqrt((1 - y) / 2));
 
 // The ONLY text in the video: the exact script captions at their timing.
 // In split beats the captions sit on the white line; otherwise lower third.

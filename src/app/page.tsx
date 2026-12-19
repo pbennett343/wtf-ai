@@ -141,6 +141,18 @@ const scriptToText = (s: any) => {
     return `${s?.title || ''}\n${s?.topic || ''}\nLength: ~${s?.estimatedSeconds || '?'}s\nHOOK TEXT: ${s?.hookText || ''} (${s?.hookStyle || ''})\n\n${'='.repeat(50)}\n\n${beats}\n\n${'='.repeat(50)}\nFULL READ-ALOUD SCRIPT\n${'='.repeat(50)}\n\n${s?.fullScript || ''}`;
 };
 
+// GM (Dec 19): Gemini prebuilt voices, grouped by the 3 styles that work for sports-stats shorts (delivery set in /api/ai/narrate)
+const VOICE_OPTIONS = [
+    { id: 'Charon', label: 'Willy T · deep, laid-back (Charon)' },
+    { id: 'Orus', label: 'ESPN anchor · firm (Orus)' },
+    { id: 'Alnilam', label: 'ESPN anchor · firm 2 (Alnilam)' },
+    { id: 'Puck', label: 'Stat geek · upbeat (Puck)' },
+    { id: 'Achird', label: 'Stat geek · friendly (Achird)' },
+    { id: 'Zubenelgenubi', label: 'Stat geek · casual (Zubenelgenubi)' },
+    { id: 'Gacrux', label: 'Documentary · mature (Gacrux)' },
+    { id: 'Algenib', label: 'Documentary · gravelly (Algenib)' },
+];
+
 // ───── Audio helpers (Willy T narration) ─────
 const SR = 24000; // Gemini TTS: 24kHz 16-bit mono PCM
 const TRIM_PAD = 0.04; // seconds kept before/after speech when trimming
@@ -365,7 +377,10 @@ export default function Home() {
     const [ownVoice, setOwnVoice] = useState<{ url: string; duration: number; name: string; blob?: Blob } | null>(null); // uploaded voice-over (no captions)
     const [willyResult, setWillyResult] = useState<WillyResult | null>(null);
     const [willyBusy, setWillyBusy] = useState('');
-    const [willyVoice, setWillyVoice] = useState('Charon');
+    const [willyVoice, setWillyVoiceRaw] = useState('Charon');
+    const setWillyVoice = (v: string) => { setWillyVoiceRaw(v); try { localStorage.setItem('wtf_voice', v); } catch { } };
+    useEffect(() => { try { const v = localStorage.getItem('wtf_voice'); if (v && VOICE_OPTIONS.some((o) => o.id === v)) setWillyVoiceRaw(v); } catch { } }, []);
+    const voiceSamples = useRef(new Map<string, string>());
     const [isTestingVoice, setIsTestingVoice] = useState(false);
     const [audioProgress, setAudioProgress] = useState('');
     const [narration, setNarration] = useState<{ captions: { text: string; start: number; end: number }[]; duration: number; timingSource: string; audioUrl?: string | null; beatTimes?: { start: number; end: number }[]; mouth?: number[] } | null>(null);
@@ -3176,7 +3191,7 @@ export default function Home() {
                                 {/* Image Upload */}
                                 <div className="space-y-2">
                                     <div className="flex items-center justify-between">
-                                        <label className="text-[10px] uppercase font-bold text-white/40 tracking-wider">Photos & Stat Screenshots ({scriptImages.length}/20)</label>
+                                        <label className="text-[10px] uppercase font-bold text-white/40 tracking-wider">Photos & Stat Screenshots ({scriptImages.length}/38)</label>
                                         {scriptImages.length > 0 && (
                                             <button onClick={() => { setScriptImages([]); setPhotoFraming([]); setCropIndex(null); }} className="text-[10px] hover:text-white transition-colors" style={{ color: BRAND.navyLight }}>Clear all</button>
                                         )}
@@ -3195,16 +3210,16 @@ export default function Home() {
                                             ))}
                                         </div>
                                     )}
-                                    {scriptImages.length < 20 && (
+                                    {scriptImages.length < 38 && (
                                         <label className="flex items-center gap-3 p-3 rounded-lg border border-dashed cursor-pointer transition-all hover:border-[#b42434]" style={{ borderColor: BRAND.navyLight + '60' }}>
                                             <Upload size={16} style={{ color: BRAND.crimson }} className="flex-shrink-0" />
                                             <div>
                                                 <p className="text-xs font-bold text-white">Upload photos / stat screenshots</p>
-                                                <p className="text-[10px]" style={{ color: BRAND.navyLight }}>JPG, PNG — up to 20. AI picks which photo goes where.</p>
+                                                <p className="text-[10px]" style={{ color: BRAND.navyLight }}>JPG, PNG — up to 38. AI picks which photo goes where.</p>
                                             </div>
                                             <input type="file" className="hidden" accept="image/*" multiple onChange={async (e) => {
                                                 const files = Array.from(e.target.files || []);
-                                                const remaining = 20 - scriptImages.length;
+                                                const remaining = 38 - scriptImages.length;
                                                 for (const file of files.slice(0, remaining)) {
                                                     const compressed = await new Promise<string>((resolve) => {
                                                         const img = new window.Image();
@@ -3532,7 +3547,7 @@ export default function Home() {
                                         {videoMode === 'classic' && (<>
                                         {/* Willy T Voice */}
                                         <div className="rounded-xl p-3 space-y-2" style={{ background: BRAND.navyDark, border: `1px solid ${BRAND.crimson}40` }}>
-                                            <label className="text-[10px] uppercase font-bold text-white/40 tracking-wider">Willy T Voice</label>
+                                            <label className="text-[10px] uppercase font-bold text-white/40 tracking-wider">Narrator Voice</label>
                                             <div className="grid grid-cols-2 gap-2">
                                                 <select
                                                     value={willyVoice}
@@ -3540,16 +3555,22 @@ export default function Home() {
                                                     className="w-full rounded-lg p-2 text-xs text-white focus:outline-none"
                                                     style={{ background: BRAND.navy, border: `1px solid ${BRAND.navyLight}40` }}
                                                 >
-                                                    <option value="Charon">Willy T</option>
+                                                    {VOICE_OPTIONS.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
                                                 </select>
                                                 <button
                                                     onClick={async () => {
-                                                        const sample = (scriptResult.beats || []).slice(0, 3).map((b: any) => b.line).join(' ') || String(scriptResult.fullScript || '').split(/\s+/).slice(0, 30).join(' ');
+                                                        // sample = the first line only (a fraction of a cent); each voice's sample is kept, so replays are free
+                                                        const sample = String((scriptResult.beats || []).find((b: any) => String(b?.line || '').trim())?.line || '').trim() || String(scriptResult.fullScript || '').split(/\s+/).slice(0, 20).join(' ');
                                                         if (!sample) return;
+                                                        const sKey = `${willyVoice}|${sample}`;
+                                                        const cached = voiceSamples.current.get(sKey);
+                                                        if (cached) { new Audio(cached).play(); return; }
                                                         setIsTestingVoice(true);
                                                         try {
                                                             const r = await narrateChunks([sample], false);
-                                                            new Audio(URL.createObjectURL(r.blob)).play();
+                                                            const url = URL.createObjectURL(r.blob);
+                                                            voiceSamples.current.set(sKey, url);
+                                                            new Audio(url).play();
                                                         } catch (e: any) {
                                                             alert('Voice test failed: ' + (e.message || e));
                                                         } finally {
@@ -3560,7 +3581,7 @@ export default function Home() {
                                                     className="rounded-lg text-xs font-black text-white flex items-center justify-center gap-1 disabled:opacity-50"
                                                     style={{ background: BRAND.navy, border: `1px solid ${BRAND.navyLight}60` }}
                                                 >
-                                                    {isTestingVoice ? <><Loader2 className="animate-spin" size={12} /> TESTING...</> : <>▶ TEST VOICE</>}
+                                                    {isTestingVoice ? <><Loader2 className="animate-spin" size={12} /> TESTING...</> : <>▶ SAMPLE</>}
                                                 </button>
                                             </div>
                                             <p className="text-[10px] text-white/40">Test plays the first few lines only (cheap). Pick a voice, then export.</p>
@@ -3846,15 +3867,15 @@ export default function Home() {
                     <div className="w-full h-full pt-24 md:pt-8 px-4 pb-4 overflow-y-auto flex flex-col">
                         <div className="flex items-center justify-between mb-3 shrink-0">
                             <div>
-                                <h3 className="text-sm font-black uppercase tracking-wider text-white">Uploaded Photos ({scriptImages.length}/20)</h3>
+                                <h3 className="text-sm font-black uppercase tracking-wider text-white">Uploaded Photos ({scriptImages.length}/38)</h3>
                                 <p className="text-[11px]" style={{ color: BRAND.navyLight }}>Match each # to the beats below · Tap a photo to crop or move it</p>
                             </div>
-                            {scriptImages.length < 20 && (
+                            {scriptImages.length < 38 && (
                                 <label className="px-3 py-1.5 rounded-lg text-xs font-black text-white cursor-pointer shrink-0" style={{ background: BRAND.crimson }}>
                                     + ADD PHOTOS
                                     <input type="file" className="hidden" accept="image/*" multiple onChange={async (e) => {
                                         const files = Array.from(e.target.files || []);
-                                        const remaining = 20 - scriptImages.length;
+                                        const remaining = 38 - scriptImages.length;
                                         for (const file of files.slice(0, remaining)) {
                                             const compressed = await new Promise<string>((resolve) => {
                                                 const img = new window.Image();

@@ -8,11 +8,24 @@ export const maxDuration = 60;
 // 3.8 reads the text field word-for-word, so delivery directions go in speechMetadata.style (never in the text).
 // Called over REST because the SDK may drop the speechMetadata field.
 const TTS_MODEL = "gemini-3.8-flash-tts";
-const VOICES = ["Charon"] as const;
-
+// GM (Dec 19): Gemini prebuilt voices in 3 proven sports-stats styles. Each voice gets its own delivery direction.
 const WILLY_STYLE =
     "Willy T: deep, warm, raspy baritone, big middle-aged Black man from Atlanta. Laid-back, confident, dry humor, " +
     "amused by how crazy the stat is. Talks like a real person telling a friend, natural rises and falls. Quick TikTok pace.";
+const ANCHOR = "Confident sports-TV anchor reading a wild stat: clear, authoritative, energetic, punchy emphasis on the numbers. Natural rises and falls, quick TikTok pace.";
+const GEEK = "Sports-stats fan telling a friend an unbelievable stat: fast, conversational, genuinely amazed, clear on every number. Natural, human, quick TikTok pace.";
+const DOC = "Calm documentary narrator revealing a shocking stat: low, measured, smooth, a hint of suspense before the big number. Natural, human, steady pace.";
+const VOICE_STYLES: Record<string, string> = {
+    Charon: WILLY_STYLE,
+    Orus: ANCHOR,
+    Alnilam: ANCHOR,
+    Puck: GEEK,
+    Achird: GEEK,
+    Zubenelgenubi: GEEK,
+    Gacrux: DOC,
+    Algenib: DOC,
+};
+const VOICES = Object.keys(VOICE_STYLES);
 
 const SAMPLE_RATE = 24000; // Gemini TTS returns raw 24kHz 16-bit mono PCM
 
@@ -61,7 +74,7 @@ export async function POST(req: Request) {
         // `text` = one chunk of the script. `fullScript` kept for backward compatibility.
         const text: string = (body.text || body.fullScript || "").trim();
         if (!text) return NextResponse.json({ error: "No script provided" }, { status: 400 });
-        const voice = (VOICES as readonly string[]).includes(body.voice) ? body.voice : VOICES[0];
+        const voice: string = VOICES.includes(body.voice) ? body.voice : VOICES[0];
         const withTimings = body.withTimings !== false;
 
         const ai = new GoogleGenAI({ apiKey: key });
@@ -70,7 +83,7 @@ export async function POST(req: Request) {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-                contents: [{ role: "user", parts: [{ text, speechMetadata: { style: WILLY_STYLE } }] }],
+                contents: [{ role: "user", parts: [{ text, speechMetadata: { style: VOICE_STYLES[voice] } }] }],
                 generationConfig: {
                     responseModalities: ["AUDIO"],
                     speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
