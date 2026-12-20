@@ -8,15 +8,18 @@
 // All rects are fractions (0-1) of the image width/height. Python twin for testing: brain/.../scratch/scan2.py
 
 export type Rect = { x: number; y: number; w: number; h: number };
+// Dec 20: every piece carries its own pre-cut image (full resolution), so the video never relies on clipping a
+// full-size image (a ~0px-wide clip window made the exporter draw the WHOLE graphic for one frame).
+export type Piece = Rect & { src: string };
 export type DataLayout = {
     kind: "graph" | "table" | "plain";
     bg: string;
     aspect: number;
-    lines: (Rect & { dir: "h" | "v" })[];
-    ticks: Rect[];
-    text: Rect[];
-    data: Rect[];
-    series: Rect[]; // graph curve strips, left to right
+    lines: (Piece & { dir: "h" | "v" })[];
+    ticks: Piece[];
+    text: Piece[];
+    data: Piece[];
+    series: Piece[]; // graph curve strips, left to right
 };
 
 const MAX = 700; // analyze on a downscaled copy (fast, plenty for finding pieces)
@@ -41,16 +44,31 @@ export async function analyzeDataImage(src: string): Promise<DataLayout | null> 
 
     // content mask: pixels clearly different from the background
     const mask = new Uint8Array(W * H);
+    const light = new Uint8Array(W * H); // faint pixels too: light-grey table rules
     for (let i = 0, j = 0; i < px.length; i += 4, j++) {
         const d = Math.abs(px[i] - bg[0]) + Math.abs(px[i + 1] - bg[1]) + Math.abs(px[i + 2] - bg[2]);
         if (d > 48) mask[j] = 1;
+        if (d > 20) light[j] = 1;
     }
 
     // 1. long thin lines (axes / table rules), then removed from the mask
     type L = { dir: "h" | "v"; x: number; y: number; w: number; h: number }; // px
     const lines: L[] = [];
-    const rowRun = (y: number) => { let best = 0, cur = 0, end = 0; for (let x = 0; x < W; x++) { if (mask[y * W + x]) { cur++; if (cur > best) { best = cur; end = x; } } else cur = 0; } return { len: best, end }; };
-    const colRun = (x: number) => { let best = 0, cur = 0, end = 0; for (let y = 0; y < H; y++) { if (mask[y * W + x]) { cur++; if (cur > best) { best = cur; end = y; } } else cur = 0; } return { len: best, end }; };
+    // longest run that may skip short breaks (a logo or letter touching the rule, faint anti-aliasing), but must be >=80% filled
+    const run = (n: number, at: (i: number) => number) => {
+        const G = Math.max(2, Math.round(n * 0.015));
+        let best = 0, end = 0, st = -1, last = -9, fill = 0;
+        for (let i = 0; i < n; i++) {
+            if (!at(i)) continue;
+            if (st < 0 || i - last - 1 > G) { st = i; fill = 0; }
+            last = i; fill++;
+            const len = last - st + 1;
+            if (len > best && fill >= len * 0.8) { best = len; end = last; }
+        }
+        return { len: best, end };
+    };
+    const rowRun = (y: number) => run(W, (x) => light[y * W + x]);
+    const colRun = (x: number) => run(H, (y) => light[y * W + x]);
     for (let y = 0; y < H; y++) {
         const r = rowRun(y);
         if (r.len < W * 0.3) continue;
@@ -113,7 +131,7 @@ export async function analyzeDataImage(src: string): Promise<DataLayout | null> 
         const cw = x1 - x0 + 1, ch = y1 - y0 + 1;
         const touches = (l: L) => x1 >= l.x - 3 && x0 <= l.x + l.w + 3 && y1 >= l.y - 3 && y0 <= l.y + l.h + 3;
         let target: "tick" | "series" | null = null;
-        if (Math.max(cw, ch) <= Math.max(6, 0.03 * W) && Math.min(cw, ch) <= 4 && lines.some(touches)) target = "tick";
+        if (((Math.max(cw, ch) <= Math.max(6, 0.03 * W) && Math.min(cw, ch) <= 4) || Math.min(cw, ch) <= 3) && lines.some(touches)) target = "tick"; // tick marks + leftover scraps of a rule
         else if (plot) {
             const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
             if (cx >= plot.x0 - 4 && cx <= plot.x1 + 4 && cy >= plot.y0 - 0.05 * H && cy <= plot.y1 + 4 && cw >= 0.25 * (plot.x1 - plot.x0)) target = "series";
@@ -159,14 +177,18 @@ export async function analyzeDataImage(src: string): Promise<DataLayout | null> 
     while (pieces.length > 160 && gap < W * 0.2) { gap = Math.round(gap * 1.5); pieces = piecesFor(gap); }
 
     const text: Rect[] = [], data: Rect[] = [];
-    const tY0 = hs.length ? Math.min(...hs.map((l) => l.y)) : 0, tY1 = hs.length ? Math.max(...hs.map((l) => l.y)) : H;
-    const tX0 = hs.length ? Math.min(...hs.map((l) => l.x)) : 0, tX1 = hs.length ? Math.max(...hs.map((l) => l.x + l.w)) : W;
+    // table: text = above the first rule (logo, title, headers); data = every row below it, INCLUDING the last row that has
+    // no rule under it; only something far below the table (a source note) counts as text again
+    const ys = hs.map((l) => l.y).sort((a, b) => a - b);
+    const gaps = ys.slice(1).map((y, i) => y - ys[i]).filter((g) => g > 3).sort((a, b) => a - b);
+    const rowH = gaps.length ? gaps[gaps.length >> 1] : 0.06 * H;
+    const tY0 = ys.length ? ys[0] : 0, tY1 = ys.length ? ys[ys.length - 1] + rowH * 1.5 : H;
     pieces.forEach((p) => {
         const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
         const r = { x: p.x / W, y: p.y / H, w: p.w / W, h: p.h / H };
         let isData = false;
         if (kind === "graph" && plot) isData = p.x >= plot.x0 - 2 && cx <= plot.x1 && cy >= plot.y0 - 0.05 * H && cy <= plot.y1;
-        else if (kind === "table") isData = cy > tY0 && cy < tY1 && cx > tX0 && cx < tX1;
+        else if (kind === "table") isData = cy > tY0 && cy < tY1;
         (isData ? data : text).push(r);
     });
 
@@ -193,15 +215,28 @@ export async function analyzeDataImage(src: string): Promise<DataLayout | null> 
         return { x, y, w: Math.min(1 - x, r.w + px2 * 2), h: Math.min(1 - y, r.h + py2 * 2) };
     };
     const frac = (l: L) => ({ x: l.x / W, y: l.y / H, w: l.w / W, h: l.h / H });
+    // cut each piece out of the FULL-resolution upload on whole pixels (so pieces land exactly where the final image is)
+    const IW = img.naturalWidth || img.width, IH = img.naturalHeight || img.height;
+    const cc = document.createElement("canvas");
+    const cx2 = cc.getContext("2d")!;
+    const cut = (r: Rect): Piece => {
+        const sx = Math.max(0, Math.floor(r.x * IW)), sy = Math.max(0, Math.floor(r.y * IH));
+        const ex = Math.min(IW, Math.ceil((r.x + r.w) * IW)), ey = Math.min(IH, Math.ceil((r.y + r.h) * IH));
+        const w = Math.max(1, ex - sx), h = Math.max(1, ey - sy);
+        cc.width = w; cc.height = h;
+        cx2.clearRect(0, 0, w, h);
+        cx2.drawImage(img, sx, sy, w, h, 0, 0, w, h);
+        return { x: sx / IW, y: sy / IH, w: w / IW, h: h / IH, src: cc.toDataURL("image/png") };
+    };
     return {
         kind,
         bg: `rgb(${bg[0]},${bg[1]},${bg[2]})`,
         aspect: img.width / img.height,
-        lines: lines.sort((a, b) => (a.dir === b.dir ? (a.dir === "h" ? a.y - b.y : a.x - b.x) : a.dir === "h" ? -1 : 1)).map((l) => ({ ...pad(frac(l)), dir: l.dir })),
-        ticks: ticks.sort((a, b) => a.x - b.x || b.y - a.y).map((r) => pad(r)),
-        text: text.map((r) => pad(r)),
-        data: data.map((r) => pad(r)),
-        series: series.map((r) => pad(r, 1)),
+        lines: lines.sort((a, b) => (a.dir === b.dir ? (a.dir === "h" ? a.y - b.y : a.x - b.x) : a.dir === "h" ? -1 : 1)).map((l) => ({ ...cut(pad(frac(l))), dir: l.dir })),
+        ticks: ticks.sort((a, b) => a.x - b.x || b.y - a.y).map((r) => cut(pad(r))),
+        text: text.map((r) => cut(pad(r))),
+        data: data.map((r) => cut(pad(r))),
+        series: series.map((r) => cut(pad(r, 1))),
     };
 }
 

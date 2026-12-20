@@ -8,7 +8,7 @@ const ForExport = React.createContext(false);
 const Video: React.FC<any> = (p) => { const exp = React.useContext(ForExport); const C: any = exp ? MediaVideo : Html5Video; return <C {...p} />; };
 const Audio: React.FC<any> = (p) => { const exp = React.useContext(ForExport); const C: any = exp ? MediaAudio : Html5Audio; return <C {...p} />; };
 import { MOUTH_SPRITES, type Rig } from "./rig";
-import type { DataLayout, Rect } from "@/lib/dataAnimate";
+import type { DataLayout, Piece } from "@/lib/dataAnimate";
 
 // RULE (GM, Dec 12 2026): NO text on screen except the exact script captions, at their timing.
 // Visuals are photos, shapes (circle / arrow / x), screenshots the GM uploads, and Willy T.
@@ -363,15 +363,10 @@ const dataPlacement = (aspect: number) => {
     return { left: (1080 - w) / 2, top: DATA_BOX.y + (DATA_BOX.h - h) / 2, w, h };
 };
 type Place = ReturnType<typeof dataPlacement>;
-// one region of the graphic; cx0..cx1 / cy0..cy1 = the visible part of it (0-1), used for line wipes and the pen
-const Region: React.FC<{ src: string; r: Rect; P: Place; cx0?: number; cx1?: number; cy0?: number; cy1?: number; style?: React.CSSProperties }> = ({ src, r, P, cx0 = 0, cx1 = 1, cy0 = 0, cy1 = 1, style }) => {
-    const x = (r.x + r.w * cx0) * P.w, y = (r.y + r.h * cy0) * P.h;
-    return (
-        <div style={{ position: "absolute", left: P.left + x, top: P.top + y, width: r.w * P.w * (cx1 - cx0), height: r.h * P.h * (cy1 - cy0), overflow: "hidden", ...style }}>
-            <Img src={src} style={{ position: "absolute", left: -x, top: -y, width: P.w, height: P.h, maxWidth: "none" }} />
-        </div>
-    );
-};
+// one pre-cut piece of the graphic at its exact spot (no clipping: see Piece in dataAnimate.ts)
+const Crop: React.FC<{ p: Piece; P: Place; style?: React.CSSProperties }> = ({ p, P, style }) => (
+    <Img src={p.src} style={{ position: "absolute", left: P.left + p.x * P.w, top: P.top + p.y * P.h, width: p.w * P.w, height: p.h * P.h, maxWidth: "none", ...style }} />
+);
 // GM (Dec 19): build order is always lines -> text outside the graph/table -> the data, slow and piece by piece.
 // Nothing is mounted before its moment (no hidden full image that could flash), and the exact graphic is only
 // swapped in once every piece is already on screen, so the swap is invisible.
@@ -379,7 +374,7 @@ const PIECE_IN = 10; // frames for one piece to fly in
 const DataGraphic: React.FC<{ src: string | null; layout?: DataLayout | null; dur: number; animate: boolean }> = ({ src, layout, dur, animate }) => {
     const frame = useCurrentFrame();
     if (!src) return <Backdrop src={null} />;
-    if (!layout || !layout.text) {
+    if (!layout || !layout.text || !layout.text.every((p) => p.src)) {
         return (
             <AbsoluteFill style={{ background: layout?.bg || "#000" }}>
                 <div style={{ position: "absolute", left: 40, right: 40, top: DATA_BOX.y, height: DATA_BOX.h }}>
@@ -402,35 +397,38 @@ const DataGraphic: React.FC<{ src: string | null; layout?: DataLayout | null; du
 
     const nodes: React.ReactNode[] = [];
     let done = start;
-    const fly = (r: Rect, st: number, key: string) => {
+    const fly = (r: Piece, st: number, key: string) => {
         st = Math.round(st);
         done = Math.max(done, st + PIECE_IN + 2);
         const local = frame - st;
         if (local < 0) return;
         const s = spring({ frame: local, fps: FPS, config: { damping: 15, mass: 0.6 }, durationInFrames: PIECE_IN });
         const op = interpolate(local, [0, 6], [0, 1], clamp);
-        nodes.push(<Region key={key} src={src} r={r} P={P} style={{ opacity: op, transform: `translateY(${(1 - s) * 26}px) scale(${0.9 + 0.1 * s})` }} />);
+        nodes.push(<Crop key={key} p={r} P={P} style={{ opacity: op, transform: `translateY(${(1 - s) * 26}px) scale(${0.9 + 0.1 * s})` }} />);
     };
-    const stagger = (list: Rect[], a: number, b: number, key: string) => {
+    const stagger = (list: Piece[], a: number, b: number, key: string) => {
         const slot = list.length ? Math.max(0, b - a - PIECE_IN) / list.length : 0;
         list.forEach((r, i) => fly(r, a + i * slot, `${key}${i}`));
     };
 
-    // 1. lines: graph axes grow out of the corner (y-axis upward, x-axis rightward); table rules wipe in one after another
-    const lineLen = Math.max(8, (L1 - L0) * 0.6);
+    // 1. lines: graph axes grow out of the corner (y-axis upward, x-axis rightward); table rules all draw left-to-right
+    //    together with a quick top-to-bottom ripple (~0.5s). A rule is a plain line, so growing it = stretching its piece.
+    const lineLen = Math.min(15, Math.max(8, (L1 - L0) * 0.6));
+    const ripple = Math.min(8, Math.max(0, L1 - L0 - lineLen));
     layout.lines.forEach((l, i) => {
-        const st = layout.kind === "graph" ? L0 : L0 + (i / Math.max(1, layout.lines.length)) * Math.max(0, L1 - L0 - lineLen);
+        const st = layout.kind === "graph" ? L0 : L0 + (i / Math.max(1, layout.lines.length - 1)) * ripple;
         done = Math.max(done, st + lineLen);
-        const p = interpolate(frame, [st, st + lineLen], [0, 1], { ...clamp, easing: Easing.inOut(Easing.cubic) });
-        if (p <= 0) return;
-        nodes.push(l.dir === "h"
-            ? <Region key={`l${i}`} src={src} r={l} P={P} cx1={p} />
-            : <Region key={`l${i}`} src={src} r={l} P={P} cy0={layout.kind === "graph" ? 1 - p : 0} cy1={layout.kind === "graph" ? 1 : p} />);
+        const p = interpolate(frame, [st, st + lineLen], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
+        if (p <= 0.02) return;
+        const grow = l.dir === "h"
+            ? { transform: `scaleX(${p})`, transformOrigin: "left center" }
+            : { transform: `scaleY(${p})`, transformOrigin: layout.kind === "graph" ? "center bottom" : "center top" };
+        nodes.push(<Crop key={`l${i}`} p={l} P={P} style={grow} />);
     });
     layout.ticks.forEach((r, i) => {
         const st = Math.round(L0 + lineLen * 0.5 + (i / Math.max(1, layout.ticks.length)) * Math.max(0, L1 - L0 - lineLen * 0.5));
         done = Math.max(done, st + 4);
-        if (frame >= st) nodes.push(<Region key={`k${i}`} src={src} r={r} P={P} style={{ opacity: interpolate(frame - st, [0, 4], [0, 1], clamp) }} />);
+        if (frame >= st) nodes.push(<Crop key={`k${i}`} p={r} P={P} style={{ opacity: interpolate(frame - st, [0, 4], [0, 1], clamp) }} />);
     });
 
     // 2. text outside the plot / table body: top to bottom, left to right
@@ -445,8 +443,8 @@ const DataGraphic: React.FC<{ src: string | null; layout?: DataLayout | null; du
         done = Math.max(done, penEnd + 1);
         const penAt = (x: number) => D0 + (penEnd - D0) * pen01Inv((Math.min(sx1, Math.max(sx0, x)) - sx0) / Math.max(1e-6, sx1 - sx0));
         layout.series.forEach((r, i) => {
-            const p = Math.min(1, Math.max(0, (pen - r.x) / r.w));
-            if (p > 0) nodes.push(<Region key={`s${i}`} src={src} r={r} P={P} cx1={p} />);
+            const p = Math.min(1, Math.max(0, (pen - r.x) / r.w)); // strips are thin, so a quick fade reads as a pen stroke
+            if (p > 0) nodes.push(<Crop key={`s${i}`} p={r} P={P} style={{ opacity: p }} />);
         });
         layout.data.forEach((r, i) => fly(r, penAt(r.x + r.w / 2), `d${i}`));
     } else {
