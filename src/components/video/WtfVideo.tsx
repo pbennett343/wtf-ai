@@ -390,7 +390,7 @@ const DataGraphic: React.FC<{ src: string | null; layout?: DataLayout | null; du
     // timeline: the build uses ~90% of the box (a still follows, so it can take its time)
     const start = 3;
     const end = Math.max(start + 24, Math.min(dur - 4, Math.round(dur * 0.9)));
-    const hasLines = layout.lines.length + layout.ticks.length > 0, hasText = layout.text.length > 0, hasData = layout.data.length + layout.series.length > 0;
+    const hasLines = layout.lines.length + layout.ticks.length > 0, hasText = layout.text.length > 0, hasData = layout.data.length + layout.series.length + (layout.bars?.length || 0) > 0;
     const wL = hasLines ? 0.2 : 0, wT = hasText ? 0.38 : 0, wD = hasData ? 0.42 : 0;
     const span = (end - start) / Math.max(0.01, wL + wT + wD);
     const L0 = start, L1 = L0 + wL * span, T0 = L1, T1 = T0 + wT * span, D0 = T1, D1 = end;
@@ -435,7 +435,23 @@ const DataGraphic: React.FC<{ src: string | null; layout?: DataLayout | null; du
     stagger(layout.text, T0, T1, "t");
 
     // 3. data
-    if (layout.series.length) {
+    const bars = layout.bars || [];
+    if (bars.length) {
+        // bar chart: bars grow up from the x-axis one after another, left to right; each value label pops right after its bar
+        const grow = Math.min(18, Math.max(8, (D1 - D0) * 0.35));
+        const slot = Math.max(0, D1 - D0 - grow - PIECE_IN) / bars.length;
+        bars.forEach((r, i) => {
+            const st = D0 + i * slot;
+            done = Math.max(done, st + grow);
+            const p = interpolate(frame, [st, st + grow], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
+            if (p > 0.02) nodes.push(<Crop key={`b${i}`} p={r} P={P} style={{ transform: `scaleY(${p})`, transformOrigin: "center bottom" }} />);
+        });
+        layout.data.forEach((r, i) => {
+            const cx = r.x + r.w / 2;
+            const k = bars.findIndex((b) => cx >= b.x - 0.01 && cx <= b.x + b.w + 0.01);
+            fly(r, k >= 0 ? D0 + k * slot + grow * 0.8 : D0 + cx * Math.max(0, D1 - D0 - PIECE_IN), `d${i}`);
+        });
+    } else if (layout.series.length) {
         // the curve draws itself left to right like a pen; labels inside the plot pop in as the pen reaches them
         const sx0 = Math.min(...layout.series.map((r) => r.x)), sx1 = Math.max(...layout.series.map((r) => r.x + r.w));
         const penEnd = Math.max(D0 + 8, D1 - PIECE_IN);

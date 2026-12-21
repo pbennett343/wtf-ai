@@ -20,6 +20,7 @@ export type DataLayout = {
     text: Piece[];
     data: Piece[];
     series: Piece[]; // graph curve strips, left to right
+    bars: Piece[]; // bar chart bars (solid blocks standing on the x-axis), left to right: they grow up from the axis
 };
 
 const MAX = 700; // analyze on a downscaled copy (fast, plenty for finding pieces)
@@ -69,29 +70,38 @@ export async function analyzeDataImage(src: string): Promise<DataLayout | null> 
     };
     const rowRun = (y: number) => run(W, (x) => light[y * W + x]);
     const colRun = (x: number) => run(H, (y) => light[y * W + x]);
+    // Dec 20 (bar chart fix): a thick block of qualifying rows/columns (a bar, a bold title) is skipped WHOLE (it used to
+    // be cut into 5px slices, the last of which became a "line"), and a real line must have empty space on at least one
+    // side (a slice through a word or a bar has content on both sides).
+    const fillRow = (y: number, a: number, b: number) => { if (y < 0 || y >= H) return 0; let n = 0; for (let x = a; x <= b; x++) n += light[y * W + x]; return n / (b - a + 1); };
+    const fillCol = (x: number, a: number, b: number) => { if (x < 0 || x >= W) return 0; let n = 0; for (let y = a; y <= b; y++) n += light[y * W + x]; return n / (b - a + 1); };
     for (let y = 0; y < H; y++) {
-        const r = rowRun(y);
+        let r = rowRun(y);
         if (r.len < W * 0.3) continue;
         let y2 = y;
-        while (y2 + 1 < H && rowRun(y2 + 1).len >= W * 0.3 && y2 - y < 5) y2++;
-        if (y2 - y <= 4) {
-            const x0 = r.end - r.len + 1;
-            lines.push({ dir: "h", x: x0, y, w: r.len, h: y2 - y + 1 });
-        }
+        let best = r;
+        while (y2 + 1 < H && rowRun(y2 + 1).len >= W * 0.3) { y2++; const rr = rowRun(y2); if (rr.len > best.len) best = rr; }
+        r = best; // the longest row of the block = the line's real span (e.g. the x-axis under some zero-height bars)
+        const x0 = r.end - r.len + 1;
+        if (y2 - y <= 4 && Math.min(fillRow(y - 2, x0, r.end), fillRow(y2 + 2, x0, r.end)) < 0.5) lines.push({ dir: "h", x: x0, y, w: r.len, h: y2 - y + 1 });
         y = y2;
     }
     for (let x = 0; x < W; x++) {
         const r = colRun(x);
         if (r.len < H * 0.22) continue;
         let x2 = x;
-        while (x2 + 1 < W && colRun(x2 + 1).len >= H * 0.22 && x2 - x < 5) x2++;
-        if (x2 - x <= 4) {
-            const y0 = r.end - r.len + 1;
-            lines.push({ dir: "v", x, y: y0, w: x2 - x + 1, h: r.len });
-        }
+        while (x2 + 1 < W && colRun(x2 + 1).len >= H * 0.22) x2++;
+        const y0 = r.end - r.len + 1;
+        if (x2 - x <= 4 && Math.min(fillCol(x - 2, y0, r.end), fillCol(x2 + 2, y0, r.end)) < 0.5) lines.push({ dir: "v", x, y: y0, w: x2 - x + 1, h: r.len });
         x = x2;
     }
-    lines.forEach((l) => { for (let y = l.y; y < l.y + l.h; y++) for (let x = l.x; x < l.x + l.w; x++) mask[y * W + x] = 0; });
+    // erase the line's whole strip (+1px each side for its soft edge). Whatever touched it (bar bottoms, a logo) keeps the
+    // rest of its pixels, and its padded piece brings the erased bit back; the line's own piece keeps only line-colored pixels.
+    lines.forEach((l) => {
+        const m = l.dir === "h" ? [0, 1] : [1, 0];
+        for (let y = Math.max(0, l.y - m[1]); y < Math.min(H, l.y + l.h + m[1]); y++)
+            for (let x = Math.max(0, l.x - m[0]); x < Math.min(W, l.x + l.w + m[0]); x++) mask[y * W + x] = 0;
+    });
     const hs = lines.filter((l) => l.dir === "h"), vs = lines.filter((l) => l.dir === "v");
 
     // 2. graph or table? graph = a vertical axis whose bottom meets a horizontal axis near its left end (an L)
@@ -108,6 +118,7 @@ export async function analyzeDataImage(src: string): Promise<DataLayout | null> 
     const lab = new Int32Array(W * H);
     const queue = new Int32Array(W * H);
     const ticks: Rect[] = [];
+    const bars: Rect[] = [];
     const seriesMask = new Uint8Array(W * H);
     const textMask = mask.slice();
     let hasSeries = false, sx0 = W, sx1 = 0;
@@ -130,14 +141,17 @@ export async function analyzeDataImage(src: string): Promise<DataLayout | null> 
         }
         const cw = x1 - x0 + 1, ch = y1 - y0 + 1;
         const touches = (l: L) => x1 >= l.x - 3 && x0 <= l.x + l.w + 3 && y1 >= l.y - 3 && y0 <= l.y + l.h + 3;
-        let target: "tick" | "series" | null = null;
-        if (((Math.max(cw, ch) <= Math.max(6, 0.03 * W) && Math.min(cw, ch) <= 4) || Math.min(cw, ch) <= 3) && lines.some(touches)) target = "tick"; // tick marks + leftover scraps of a rule
+        let target: "tick" | "series" | "bar" | null = null;
+        const fill = qt / (cw * ch);
+        if (plot && y1 >= plot.y1 - 4 && y1 <= plot.y1 + 3 && y0 >= plot.y0 - 0.05 * H && (x0 + x1) / 2 >= plot.x0 && (x0 + x1) / 2 <= plot.x1 && cw >= 3 && fill >= 0.6) target = "bar"; // solid block standing on the x-axis
+        else if (((Math.max(cw, ch) <= Math.max(6, 0.03 * W) && Math.min(cw, ch) <= 4) || Math.min(cw, ch) <= 3) && lines.some(touches)) target = "tick"; // tick marks + leftover scraps of a rule
         else if (plot) {
             const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
             if (cx >= plot.x0 - 4 && cx <= plot.x1 + 4 && cy >= plot.y0 - 0.05 * H && cy <= plot.y1 + 4 && cw >= 0.25 * (plot.x1 - plot.x0)) target = "series";
         }
         if (!target) continue;
         if (target === "tick") ticks.push({ x: x0 / W, y: y0 / H, w: cw / W, h: ch / H });
+        else if (target === "bar") bars.push({ x: x0 / W, y: y0 / H, w: cw / W, h: ch / H });
         else { hasSeries = true; sx0 = Math.min(sx0, x0); sx1 = Math.max(sx1, x1); }
         for (let q = 0; q < qt; q++) { textMask[queue[q]] = 0; if (target === "series") seriesMask[queue[q]] = 1; }
     }
@@ -219,25 +233,52 @@ export async function analyzeDataImage(src: string): Promise<DataLayout | null> 
     const IW = img.naturalWidth || img.width, IH = img.naturalHeight || img.height;
     const cc = document.createElement("canvas");
     const cx2 = cc.getContext("2d")!;
-    const cut = (r: Rect): Piece => {
+    const cut = (r: Rect, lineOnly = false): Piece => {
         const sx = Math.max(0, Math.floor(r.x * IW)), sy = Math.max(0, Math.floor(r.y * IH));
         const ex = Math.min(IW, Math.ceil((r.x + r.w) * IW)), ey = Math.min(IH, Math.ceil((r.y + r.h) * IH));
         const w = Math.max(1, ex - sx), h = Math.max(1, ey - sy);
         cc.width = w; cc.height = h;
         cx2.clearRect(0, 0, w, h);
         cx2.drawImage(img, sx, sy, w, h, 0, 0, w, h);
+        if (lineOnly) {
+            // a rule's strip also crosses whatever touches it (bar bottoms on the x-axis, a logo on a table rule):
+            // keep only the line's own color, so those don't show up early as slivers; their own pieces bring them later
+            const d = cx2.getImageData(0, 0, w, h), q = d.data;
+            const dist = (i: number, c: number[]) => Math.abs(q[i] - c[0]) + Math.abs(q[i + 1] - c[1]) + Math.abs(q[i + 2] - c[2]);
+            const ink: number[][] = [];
+            for (let i = 0; i < q.length; i += 4) if (dist(i, bg) > 20) ink.push([q[i], q[i + 1], q[i + 2]]);
+            if (ink.length) {
+                const lc = lineColor(ink, bg);
+                for (let i = 0; i < q.length; i += 4) if (nearLine([q[i], q[i + 1], q[i + 2]], lc, bg) > 60) q[i + 3] = 0;
+                cx2.putImageData(d, 0, 0);
+            }
+        }
         return { x: sx / IW, y: sy / IH, w: w / IW, h: h / IH, src: cc.toDataURL("image/png") };
     };
     return {
         kind,
         bg: `rgb(${bg[0]},${bg[1]},${bg[2]})`,
         aspect: img.width / img.height,
-        lines: lines.sort((a, b) => (a.dir === b.dir ? (a.dir === "h" ? a.y - b.y : a.x - b.x) : a.dir === "h" ? -1 : 1)).map((l) => ({ ...cut(pad(frac(l))), dir: l.dir })),
+        lines: lines.sort((a, b) => (a.dir === b.dir ? (a.dir === "h" ? a.y - b.y : a.x - b.x) : a.dir === "h" ? -1 : 1)).map((l) => ({ ...cut(pad(frac(l)), true), dir: l.dir })),
         ticks: ticks.sort((a, b) => a.x - b.x || b.y - a.y).map((r) => cut(pad(r))),
         text: text.map((r) => cut(pad(r))),
         data: data.map((r) => cut(pad(r))),
         series: series.map((r) => cut(pad(r, 1))),
+        bars: bars.sort((a, b) => a.x - b.x).map((r) => cut(pad(r, 4))), // 4px: also covers the bar's bottom where it meets the axis
     };
 }
 
+// a line's true color = its solid core (90th percentile of distance from the background), not its anti-aliased edge
+function lineColor(cs: number[][], bg: number[]) {
+    const dist = (c: number[]) => Math.abs(c[0] - bg[0]) + Math.abs(c[1] - bg[1]) + Math.abs(c[2] - bg[2]);
+    const sorted = cs.slice().sort((a, b) => dist(a) - dist(b));
+    return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.9))];
+}
+// RGB distance from c to the color segment background -> line color (covers the line's anti-aliased edges too)
+function nearLine(c: number[], lc: number[], bg: number[]) {
+    const d = [lc[0] - bg[0], lc[1] - bg[1], lc[2] - bg[2]], v = [c[0] - bg[0], c[1] - bg[1], c[2] - bg[2]];
+    const dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] || 1;
+    const t = Math.max(0, Math.min(1, (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / dd));
+    return Math.hypot(v[0] - t * d[0], v[1] - t * d[1], v[2] - t * d[2]);
+}
 function at(px: Uint8ClampedArray, W: number, x: number, y: number) { const i = (y * W + x) * 4; return [px[i], px[i + 1], px[i + 2]]; }
